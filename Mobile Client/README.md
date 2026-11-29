@@ -146,6 +146,12 @@ Windows 中文目录下请使用 `scripts/build.ps1`：脚本会使用一个空�
 
 控制台的「1.2 首页下发」显示时间轴，展开「全部事件」中的卡片可查看详情积木。全场景示例的参考时刻为当日 12:16（UTC+8），模拟凭证和行情仅供联调。
 
+### 专项验收
+
+从控制台右上角打开 [专项验收](http://127.0.0.1:8766/acceptance)，选择「一次性定位」「高德聚餐推荐」或「沪杭苏三日游」。点击「运行接口回归」可在独立临时库中检查线索保存、候选确认和首页下发。高德响应与模型输出使用固定测试数据，无需配置 Key。
+
+每个场景下方附有 Android 模拟器截图。使用正式 App 复测权限、同一张聚餐截图或两轮旅行聊天时，按 [0.4.23 专项验收报告](docs/AURAFLOW_ACCEPTANCE_0423.md) 的步骤操作。
+
 ### 手动启动与接口
 
 在本目录启动移动网关，将 `PYTHONPATH` 指向同级的 `Cloud Agent`，用 `WEIGUANG_DB` 指定独立测试库，设置 `SCREENMIND_PROVIDER=mock`。网关命令为 `python -m uvicorn backend.main:app --host 127.0.0.1 --port 8765`。在第二个终端运行 `python -m scripts.home_simulator.server`，打开 [首页事件控制台](http://127.0.0.1:8766/)。

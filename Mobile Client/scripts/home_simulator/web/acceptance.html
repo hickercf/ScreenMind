@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ScreenMind 专项验收</title>
+  <link rel="stylesheet" href="/static/studio.css">
+  <script defer src="/static/acceptance.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="mark" aria-hidden="true">✦</span> 微光 <span class="slash">/</span> 专项验收</div>
+    <a class="quiet" href="/">返回首页事件推演</a>
+  </header>
+  <div class="studio">
+    <aside><nav id="acceptance-cases" aria-label="验收场景"></nav></aside>
+    <main id="acceptance">
+      <div class="heading">
+        <div><h1 id="acceptance-title">专项验收</h1><p id="acceptance-description"></p></div>
+        <button class="primary" id="acceptance-run" disabled>运行接口回归</button>
+      </div>
+      <section class="logic" aria-labelledby="gateway-checks">
+        <h2 id="gateway-checks">本地接口回归</h2>
+        <p>使用独立临时账号、模拟模型和高德返回数据。设备权限、OCR 和真实门店见下方截图。</p>
+        <p id="acceptance-status" role="status"></p>
+        <ol id="acceptance-checks"></ol>
+      </section>
+      <section class="panel" aria-labelledby="android-proof">
+        <h2 id="android-proof">Android 0.4.23 截图</h2>
+        <p id="acceptance-note"></p>
+        <div id="acceptance-steps" class="qa-gallery"></div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

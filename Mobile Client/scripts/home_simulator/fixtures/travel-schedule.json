@@ -1,0 +1,8 @@
+[
+  {"id": "shanghai-departure", "title": "上海虹桥出发", "at": "2026-12-01T19:40:00+08:00"},
+  {"id": "hangzhou-arrival", "title": "杭州东站抵达", "at": "2026-12-01T20:35:00+08:00"},
+  {"id": "west-lake", "title": "杭州西湖集合", "at": "2026-12-02T10:30:00+08:00"},
+  {"id": "hangzhou-departure", "title": "杭州东站出发", "at": "2026-12-02T23:10:00+08:00"},
+  {"id": "suzhou-arrival", "title": "苏州站抵达", "at": "2026-12-03T00:50:00+08:00"},
+  {"id": "suzhou-museum", "title": "苏州博物馆", "at": "2026-12-03T09:30:00+08:00"}
+]

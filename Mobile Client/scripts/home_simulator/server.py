@@ -1,5 +1,5 @@
 """Run from Mobile Client: python -m scripts.home_simulator.server (local gateway on port 8765)."""
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 import json
 import os
@@ -24,11 +24,13 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT.parent / "Cloud Agent"))
 from backend import main
+from .acceptance import CASES
 from .scenarios import ACTIONS, CATALOG, EVENTS, HOME, steps_for
 
 GATEWAY = "http://127.0.0.1:8765"
 STATE = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "ScreenMind" / "home-simulator"
 WEB = Path(__file__).with_name("web")
+EVIDENCE = Path(__file__).with_name("qa")
 lock = threading.Lock()
 
 
@@ -116,17 +118,25 @@ class Runner:
                             "previousMode": before["dayMode"]})
 
 
-def preview(steps):
+@contextmanager
+def fixture_session(**settings):
     # A real ASGI router plus an isolated temporary DB exercises validators and projectors without a network service.
     with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {
         "WEIGUANG_DB": str(Path(temp) / "fixture.sqlite3"), "WEIGUANG_AGENT_ROOT": str(Path(temp) / "agents"),
         "SCREENMIND_PROVIDER": "mock", "SCREENMIND_MEMORY_MODE": "basic", "SCREENMIND_MEMORY_EXTRACTOR": "raw",
         "SCREENMIND_MEMORY_PLANNING": "false", "SCREENMIND_EVIDENCE_REVIEW": "false", "SCREENMIND_EMBEDDING": "hash-demo",
+        "SCREENMIND_AMAP_WEB_KEY": "",
+        **settings,
     }), TestClient(main.app) as client:
         with closing(sqlite3.connect(main.database_path())) as conn, conn:
             conn.execute("INSERT INTO users VALUES (?,?,?,?)", ("fixture", "fixture", "", 0))
             auth = main.issue_session(conn, "fixture", "fixture")
-        runner = Runner(Session(client, auth))
+        yield Session(client, auth)
+
+
+def preview(steps):
+    with fixture_session() as session:
+        runner = Runner(session)
         for step in steps:
             runner.run_step(step)
         return runner.frames
@@ -234,6 +244,24 @@ def catalog():
     return [{"id": key, "group": value[0], "title": value[1], "detail": value[2]} for key, value in CATALOG.items()]
 
 
+@app.get("/acceptance")
+def acceptance_page():
+    return FileResponse(WEB / "acceptance.html")
+
+
+@app.post("/api/acceptance/{case}")
+def acceptance_run(case: str):
+    if case not in CASES:
+        raise HTTPException(404, "验收场景不存在")
+    checks = []
+    with lock:
+        try:
+            CASES[case](fixture_session, checks.append)
+        except AssertionError as exc:
+            return {"passed": False, "checks": checks, "failure": str(exc)}
+    return {"passed": True, "checks": checks}
+
+
 @app.get("/api/state")
 def state():
     with lock:
@@ -267,6 +295,7 @@ def current():
 
 
 app.mount("/static", StaticFiles(directory=WEB), name="static")
+app.mount("/qa-evidence", StaticFiles(directory=EVIDENCE), name="qa-evidence")
 
 
 if __name__ == "__main__":
