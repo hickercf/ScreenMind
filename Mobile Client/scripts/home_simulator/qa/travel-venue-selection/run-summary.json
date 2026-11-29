@@ -1,0 +1,17 @@
+{
+  "provider": "openai-compatible",
+  "apk_sha256": "e4c1892e12e4c86c499a5fc416dcbcc946c4fd6b7d0c48faa61b06ab826eb7fa",
+  "version_code": 27,
+  "dinner_source_title": "杭州晚饭（店未定，找备选）",
+  "dinner_display_title": "杭州晚饭",
+  "starts_at": "2026-12-01T21:10:00+08:00",
+  "venue": "良记卷饼·粥·凉皮(东站店)",
+  "address": "全福桥路2号杭州东站B1层",
+  "candidates": 3,
+  "input_images": 3,
+  "input_messages": 10,
+  "checked_home": true,
+  "checked_detail": true,
+  "checked_after_sync": true,
+  "place_persisted": true
+}

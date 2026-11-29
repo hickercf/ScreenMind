@@ -323,7 +323,8 @@ fun AuraFlowHomeScreen(
     // L1 · Fluid Detail Sheet
     if (activeDetailCard != null && !sdui.showcaseMode) {
         val entry = (agenda.today + agenda.later + agenda.unscheduled).find { it.card.id == activeDetailCard.id }
-        val card = entry?.card ?: activeDetailCard
+        val place = localContext?.places?.get(activeDetailCard.id)
+        val card = entry?.card ?: activeDetailCard.withSelectedVenue(place)
         val source = events.find { it.eventId == card.sourceEventId }
         val endLabel = entry?.takeIf { it.clock != null }?.let { item ->
             item.end?.let { end ->
@@ -343,7 +344,7 @@ fun AuraFlowHomeScreen(
             onConfirm = { model.homeConfirmCard(card.id) },
             onComplete = { model.homeCompleteCard(card.id); activeDetailId = null },
             onDismiss = { model.homeDismissMisjudgment(card.id); activeDetailId = null },
-            place = localContext?.places?.get(card.id),
+            place = place,
             venueResults = venueResults,
             onVenueRetry = recommendationAccount?.takeIf { venueQuery != null }?.let { { venueAttempt++ } },
             onChooseVenue = recommendationAccount?.takeIf { venueQuery != null && !model.busy }?.let {
@@ -694,7 +695,8 @@ internal fun TimelineCardNode(
     onClick: () -> Unit,
     onDismissReminder: () -> Unit,
     onVaporize: () -> Unit,
-    connectToNext: Boolean = false
+    connectToNext: Boolean = false,
+    hasSelectedVenue: Boolean = false,
 ) {
     val palette = auraPalette(card.themeKey)
     val isConfirmed = card.lifecycleStage == LifecycleStage.CONFIRMED
@@ -791,14 +793,21 @@ internal fun TimelineCardNode(
                 Column(Modifier.weight(1f)) {
                     Text(card.title, color = AuraColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(2.dp))
-                    Text(card.subtitle, color = AuraColors.TextSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(card.subtitle, color = AuraColors.TextSecondary, fontSize = 11.5.sp,
+                        maxLines = if (hasSelectedVenue && card.scheduleDetails?.recommendation != null) 2 else 1,
+                        overflow = TextOverflow.Ellipsis)
                     val preparationCount = card.scheduleDetails?.preparations?.size ?: 0
                     if (preparationCount > 0) {
                         Text("$preparationCount 项准备", color = palette.accent, fontSize = 11.sp,
                             modifier = Modifier.padding(top = 4.dp))
                     }
                     card.scheduleDetails?.recommendation?.let { query ->
-                        Text(if (query.isHotel) "查看住宿推荐" else "查看用餐推荐", color = palette.accent,
+                        val label = when {
+                            hasSelectedVenue -> "已选地点"
+                            query.isHotel -> "查看住宿推荐"
+                            else -> "查看用餐推荐"
+                        }
+                        Text(label, color = palette.accent,
                             fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
                     }
                 }

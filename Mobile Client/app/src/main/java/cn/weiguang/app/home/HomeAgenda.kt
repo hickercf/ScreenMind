@@ -25,6 +25,23 @@ private val clockText = Regex("""(?:[01]?\d|2[0-3]):[0-5]\d""")
 private val cnClock = Regex("""(?:上午|下午|晚上|明早|今晚)?\d{1,2}点""")
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 
+private val venueTitleSuffix = Regex("""\s*[（(]([^（）()]+)[）)]\s*$""")
+private val pendingVenueStatus = Regex(
+    "(?:店|门店|餐厅|酒店|住宿|地点)?(?:未定|待定|未选|待选|未选定|待选定|未订)|(?:待|需)推荐|待选择|找备选"
+)
+
+internal fun AuraCard.withSelectedVenue(place: HomePlace?): AuraCard {
+    val query = scheduleDetails?.recommendation ?: return this
+    if (place == null) return this
+
+    // Older cloud plans sometimes include the pending location status in a trailing annotation.
+    val suffix = venueTitleSuffix.find(title)?.takeIf { match ->
+        match.groupValues[1].split('，', '、', ',', '；', ';').all { pendingVenueStatus.matches(it.trim()) }
+    }
+    val displayTitle = suffix?.let { title.substring(0, it.range.first) } ?: title
+    return copy(title = displayTitle.ifBlank { if (query.isHotel) "住宿" else "用餐" }, subtitle = place.name)
+}
+
 private fun instantAt(value: String?, zone: ZoneId): ZonedDateTime? {
     if (value.isNullOrBlank()) return null
     return runCatching { OffsetDateTime.parse(value).atZoneSameInstant(zone) }.getOrNull()
@@ -110,7 +127,8 @@ fun AuraFlowState.agenda(now: ZonedDateTime): HomeAgenda {
         val date = instantAt(it.scheduledAt, now.zone)?.toLocalDate()
         date == null || date == day
     }.toMutableList()
-    val entries = (events + listOfNotNull(crossDayRelay)).distinctBy { it.id }.map { entry(it, now) }
+    val entries = (events + listOfNotNull(crossDayRelay)).distinctBy { it.id }
+        .map { entry(it.withSelectedVenue(localContext?.places?.get(it.id)), now) }
         .sortedWith(compareBy<AgendaEntry> { it.date ?: LocalDate.MAX }.thenBy { it.clock ?: LocalTime.MAX }.thenBy { it.card.id })
     for (item in entries) {
         val (rawCard, date, _) = item

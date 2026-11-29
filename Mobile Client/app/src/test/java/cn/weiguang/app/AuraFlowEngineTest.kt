@@ -104,6 +104,60 @@ class AuraFlowEngineTest {
         assertEquals(1, state.agenda(now.plusMinutes(30)).past.size)
     }
 
+    @Test fun selectedVenueUpdatesAgendaFromEachSyncedSnapshot() {
+        val now = ZonedDateTime.parse("2026-11-29T16:00:00+08:00")
+        val wire = JSONObject(
+            """
+            {
+              "nativeState":{"events":[{
+                "id":"dinner","category":"DINING","lifecycleStage":"CONFIRMED",
+                "title":"晚饭（店未定，待推荐）","subtitle":"杭州东站",
+                "timing":{"startAt":"2026-12-01T21:10:00+08:00"},
+                "scheduleDetails":{"recommendation":{"kind":"restaurant","city":"杭州","near":"杭州东站"}}
+              }]},
+              "homeContext":{"cityOptions":[],"weather":{},"places":{},"commutes":[]}
+            }
+            """.trimIndent()
+        )
+        fun agendaCard() = AuraFlowState.fromJson(wire).agenda(now).later.single().card
+        val rawCard = agendaCard()
+        assertEquals("晚饭（店未定，待推荐）", rawCard.title)
+        assertEquals("杭州东站", rawCard.subtitle)
+
+        val places = wire.getJSONObject("homeContext").getJSONObject("places")
+        places.put("dinner", JSONObject().put("placeId", "saved").put("name", "家常菜馆"))
+        val selected = agendaCard()
+        assertEquals("晚饭", selected.title)
+        assertEquals("家常菜馆", selected.subtitle)
+        assertEquals(rawCard.scheduledAt, selected.scheduledAt)
+        assertEquals(rawCard.scheduleDetails, selected.scheduleDetails)
+        val alternativeTitle = rawCard.copy(title = "杭州晚饭（店未定，找备选）")
+        assertEquals("杭州晚饭", alternativeTitle.withSelectedVenue(HomePlace("saved", "家常菜馆", "")).title)
+
+        places.getJSONObject("dinner").put("name", "另一家菜馆")
+        assertEquals("另一家菜馆", agendaCard().subtitle)
+        places.remove("dinner")
+        assertEquals(rawCard, agendaCard())
+    }
+
+    @Test fun selectedVenuePreservesMeaningfulTitleText() {
+        val raw = AuraFlowState.fromJson(JSONObject(
+            """
+            {"events":[{"id":"stay","title":"杭州入住（高铁到达后） (未订、待推荐)",
+              "scheduleDetails":{"recommendation":{"kind":"hotel","city":"杭州","near":"杭州东站"}}}]}
+            """.trimIndent()
+        )).events.single()
+        val place = HomePlace("chosen", "东站旅馆", "车站东广场")
+        val selected = raw.withSelectedVenue(place)
+        assertEquals("杭州入住（高铁到达后）", selected.title)
+        assertEquals("东站旅馆", selected.subtitle)
+        assertEquals("杭州入住（高铁到达后）", selected.withSelectedVenue(place).title)
+        val mixedTitle = raw.copy(title = "杭州入住（高铁到达后，先放行李）")
+        assertEquals(mixedTitle.title, mixedTitle.withSelectedVenue(place).title)
+        val ordinary = raw.copy(scheduleDetails = null)
+        assertEquals(ordinary, ordinary.withSelectedVenue(place))
+    }
+
     @Test fun syncedAgendaUsesStructuredEndAndAllDayDates() {
         val now = java.time.ZonedDateTime.parse("2026-11-23T14:30:00+08:00[Asia/Shanghai]")
         val state = AuraFlowState.fromJson(JSONObject(

@@ -92,7 +92,10 @@ internal fun HomeAgendaView(
     @Composable fun node(item: AgendaEntry, connectToNext: Boolean = false) {
         val card = item.card
         key(card.id) {
-            TimelineCardNode(card, { onDetail(card) }, { onReminder(card.id) }, { onDismiss(card.id) }, connectToNext)
+            TimelineCardNode(
+                card, { onDetail(card) }, { onReminder(card.id) }, { onDismiss(card.id) }, connectToNext,
+                hasSelectedVenue = homeContext?.places?.containsKey(card.id) == true,
+            )
             if (alertWords.containsMatchIn(card.originalText)) {
                 TextButton(onClick = { onDetail(card) }) { Text("线索提示行程有变动 · 核对详情", color = AuraColors.Alert) }
             }
@@ -187,6 +190,17 @@ internal fun SourceDetailSheet(card: AuraCard, dateLabel: String, onClose: () ->
             } else {
                 ScheduleOverview(schedule, dateLabel, palette.accent)
             }
+            if (place != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (schedule?.recommendation != null) {
+                        Text("已选地点", color = palette.accent, fontSize = 12.sp)
+                    }
+                    Text(place.name, color = AuraColors.TextPrimary, fontSize = 14.sp)
+                    if (place.address.isNotBlank()) {
+                        Text(place.address, color = AuraColors.TextSecondary, fontSize = 12.sp)
+                    }
+                }
+            }
             schedule?.recommendation?.let { query ->
                 VenueRecommendations(query, venueResults, place?.id, onVenueRetry, onChooseVenue, palette.accent)
             }
@@ -202,10 +216,6 @@ internal fun SourceDetailSheet(card: AuraCard, dateLabel: String, onClose: () ->
                         }
                     }
                 }
-            }
-            if (place != null) {
-                Text(place.name, color = AuraColors.TextPrimary, fontSize = 14.sp)
-                if (place.address.isNotBlank()) Text(place.address, color = AuraColors.TextSecondary, fontSize = 12.sp)
             }
             if (onPlace != null) TextButton(onClick = onPlace) {
                 Text(if (place == null) "选择日程地点" else "更换地点")
