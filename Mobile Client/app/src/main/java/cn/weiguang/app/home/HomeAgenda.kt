@@ -27,7 +27,7 @@ private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 
 private val venueTitleSuffix = Regex("""\s*[（(]([^（）()]+)[）)]\s*$""")
 private val pendingVenueStatus = Regex(
-    "(?:店|门店|餐厅|酒店|住宿|地点)?(?:未定|待定|未选|待选|未选定|待选定|未订)|(?:待|需)推荐|待选择|找备选"
+    "(?:店|门店|餐厅|酒店|住宿|地点)?(?:未定|待定|未选|待选|未选定|待选定|未订)|(?:待|需)(?:推荐|选择|备选)|找备选"
 )
 
 internal fun AuraCard.withSelectedVenue(place: HomePlace?): AuraCard {

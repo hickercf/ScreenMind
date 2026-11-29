@@ -131,8 +131,11 @@ class AuraFlowEngineTest {
         assertEquals("家常菜馆", selected.subtitle)
         assertEquals(rawCard.scheduledAt, selected.scheduledAt)
         assertEquals(rawCard.scheduleDetails, selected.scheduleDetails)
-        val alternativeTitle = rawCard.copy(title = "杭州晚饭（店未定，找备选）")
-        assertEquals("杭州晚饭", alternativeTitle.withSelectedVenue(HomePlace("saved", "家常菜馆", "")).title)
+        val place = HomePlace("saved", "家常菜馆", "")
+        for (pending in listOf("待推荐", "找备选", "待备选")) {
+            val alternativeTitle = rawCard.copy(title = "杭州晚饭（店未定，$pending）")
+            assertEquals("杭州晚饭", alternativeTitle.withSelectedVenue(place).title)
+        }
 
         places.getJSONObject("dinner").put("name", "另一家菜馆")
         assertEquals("另一家菜馆", agendaCard().subtitle)

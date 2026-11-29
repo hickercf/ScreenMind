@@ -1,0 +1,74 @@
+{
+  "version": "0.4.24",
+  "version_code": 28,
+  "package_name": "cn.weiguang.app",
+  "isolated_in_app_ota": {
+    "pilot": {
+      "cloud_retained": true,
+      "session_retained": true,
+      "selected_venue": "良记卷饼·粥·凉皮(东站店)",
+      "channel": "pilot",
+      "old_sha256": "f71c772369ab157473cbb630de0ef937ce73e8350a464998349f00a8fdcf77c3",
+      "new_sha256": "7bea6dddc9b4a6fb67331e289c4cfbe681b77d1607a26fb2cd22d9a895ff2f3c",
+      "same_installation": true,
+      "local_retained": true,
+      "in_app_ota": true
+    },
+    "debug": {
+      "cloud_retained": true,
+      "session_retained": true,
+      "channel": "debug",
+      "old_sha256": "fed6fdaf8981108aebf1b0a3a3d35ce0f1136137b1acc4be41a37a574c352989",
+      "new_sha256": "827bedf647652d625e3f8bef2ef97d7f8ee23bbd92963dd0c52d5fa44414bdf2",
+      "same_installation": true,
+      "local_retained": true,
+      "in_app_ota": true
+    }
+  },
+  "public_in_app_ota": {
+    "pilot": {
+      "channel": "pilot",
+      "old_sha256": "f71c772369ab157473cbb630de0ef937ce73e8350a464998349f00a8fdcf77c3",
+      "new_sha256": "7bea6dddc9b4a6fb67331e289c4cfbe681b77d1607a26fb2cd22d9a895ff2f3c",
+      "same_installation": true,
+      "local_retained": true,
+      "in_app_ota": true,
+      "resumed_after_network_interruption": true,
+      "used_host_tcp_relay_for_public_https": true
+    }
+  },
+  "recommended_place": {
+    "home_and_detail": true,
+    "selected_after_sync": true,
+    "sha256": "7bea6dddc9b4a6fb67331e289c4cfbe681b77d1607a26fb2cd22d9a895ff2f3c",
+    "venue": "良记卷饼·粥·凉皮(东站店)",
+    "display_title": "杭州晚饭",
+    "before_title": "杭州晚饭（店未定，待备选）"
+  },
+  "public_download_assets": {
+    "pilot": {
+      "bytes": 41929503,
+      "sha256": "7bea6dddc9b4a6fb67331e289c4cfbe681b77d1607a26fb2cd22d9a895ff2f3c",
+      "url": "https://agent.qwertyuiopasdf.asia/v1/app/releases/7bea6dddc9b4a6fb67331e289c4cfbe681b77d1607a26fb2cd22d9a895ff2f3c.apk"
+    },
+    "debug": {
+      "bytes": 183415775,
+      "sha256": "827bedf647652d625e3f8bef2ef97d7f8ee23bbd92963dd0c52d5fa44414bdf2",
+      "url": "https://agent.qwertyuiopasdf.asia/v1/app/releases/827bedf647652d625e3f8bef2ef97d7f8ee23bbd92963dd0c52d5fa44414bdf2.apk"
+    }
+  },
+  "backend_database_snapshots": 30,
+  "production_smoke": {
+    "passed": true,
+    "plan_items": 1,
+    "restaurant_candidates": 3,
+    "test_account_removed": true
+  },
+  "tests": {
+    "android": 38,
+    "ocr": 21,
+    "backend": 163,
+    "backend_subtests": 3,
+    "backend_optional_skipped": 4
+  }
+}
