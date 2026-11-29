@@ -11,6 +11,8 @@ from .memory import ContextBuilder
 from .interactions import QUESTION_TOOL, Question
 from .delegation import DelegationService, TIME_CHECK_TOOL
 from .evidence_review import EvidenceReviewAgent, REVIEW_TOOL
+from .restaurant_search import (SEARCH_TOOL, AmapRestaurantSearch, RestaurantQuery,
+                                 RestaurantSearchError, choice_question, normalize, task_search_context)
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +23,7 @@ class Worker:
     def __init__(self, store, provider, settings):
         self.store, self.provider, self.settings = store, provider, settings
         self.delegation = DelegationService(reviewer=EvidenceReviewAgent(settings) if settings.evidence_review else None)
+        self.restaurant_search = AmapRestaurantSearch(settings.amap_web_key) if settings.amap_web_key else None
 
     async def run(self, task):
         try:
@@ -45,6 +48,13 @@ class Worker:
         bundle = task["memory_context"]
         memory = bundle["memory"]
         allowed = ContextBuilder.source_refs(bundle)
+        restaurant_scope = agent.id == "party" and task["interaction_protocol"] == "cloud-v1"
+        search_enabled = False
+        if restaurant_scope:
+            selection = next((item["restaurant_choice"] for item in reversed(task["inputs"])
+                              if item.get("restaurant_choice")), None)
+            search_enabled = self.restaurant_search is not None and selection is None
+            task = dict(task, restaurant_search_enabled=search_enabled, selected_restaurant=selection)
         agent_context = AgentContext(task, memory, frozenset(allowed))
         tools = [READ_TOOL, {"type": "function", "function": {
             "name": agent.output_tool, "description": agent.description, "parameters": agent.output_schema}}]
@@ -54,6 +64,8 @@ class Worker:
                 tools.append(TIME_CHECK_TOOL)
             if self.settings.evidence_review and task['work_id'] and 'evidence_review' in getattr(agent, 'auxiliary_tools', ()):
                 tools.append(REVIEW_TOOL)
+        if search_enabled:
+            tools.append(SEARCH_TOOL)
         previous = task["previous_card"]
         context = {
             "subagent_id": agent.id,
@@ -69,6 +81,18 @@ class Worker:
             policy += '\n涉及多条证据的历史变化或矛盾时，可用 delegate_evidence_review 委派核对。辅助结果仅供参考，必须保留原来源、由主能力发布候选；不得把辅助建议当用户确认。'
         if task["interaction_protocol"] == "cloud-v1":
             policy += "\n缺少必要事实时用 ask_clarification 提问。纯信息结果发布即完成；状态提议等待用户确认。"
+        if search_enabled:
+            policy += ("\n用户需要找餐厅或要求为尚未定下的聚餐地点给出备选时，先读聊天，再用 search_amap_restaurants。"
+                       "城市不明确时先用 ask_clarification 问城市。保留聊天中的步行分钟和人均预算上限；"
+                       "优先使用用户最新补充的集合点，有人不吃辣或偏好清淡就设 prefer_mild。没有明确菜系时省略 keyword。"
+                       "不要把聊天里提到的任一店名当成已选定。"
+                       "搜索结果会直接展示给用户选店。选店前不要用 present_party 提交合并的备选。")
+        elif restaurant_scope and selection:
+            policy += ("\n用户已选好高德餐厅，系统会填入门店。若聊天有多个共同可用时段且用户没选定，先用 ask_clarification 询问时间，"
+                       "把双方共同可用的时段用自然语言列出来。用户选定时间后再提交一份聚餐候选，等待明确确认。"
+                       "口味、实时等位和订位只能作为待向门店核实的信息。除非用户或聊天明确安排分工，否则不要生成订位待办。")
+        elif restaurant_scope:
+            policy += "\n本服务尚未启用高德搜索。用户要求地图搜索时，如实告知并请其补充已选地点。"
         messages = [{"role": "system", "content": agent.system_prompt + policy}, {"role": "user", "content": encode(context)}]
         evidence_read = False
         started = time.monotonic()
@@ -119,6 +143,12 @@ class Worker:
                                 self.store.clarify(tid, revision, question)
                                 self.store.event(tid, "tool.finished", {"revision": revision, "tool": name})
                                 return
+                            elif name == SEARCH_TOOL["function"]["name"] and search_enabled:
+                                if not evidence_read:
+                                    raise ToolError("先读取授权线索，再搜索餐厅")
+                                await self.publish_restaurant_choices(task, allowed, RestaurantQuery.model_validate(arguments))
+                                self.store.event(tid, "tool.finished", {"revision": revision, "tool": name})
+                                return
                             elif name == "delegate_time_check" and task["interaction_protocol"] == "cloud-v1":
                                 if not evidence_read:
                                     raise ToolError("先读取证据，再委派辅助任务")
@@ -162,6 +192,26 @@ class Worker:
         except Exception as exc:
             logger.error("Worker failed (%s), task=%s", type(exc).__name__, tid)
             self.store.fail(tid, revision, "执行器内部错误，请查看服务端诊断或重试")
+
+    async def publish_restaurant_choices(self, task, refs, query):
+        context_text = task_search_context(task)
+        city = normalize(query.city).removesuffix("市")
+        choices = []
+        if not city or city not in context_text:
+            question = "想在哪个城市找餐厅？也可以一并告诉我商圈或集合地标。"
+        elif query.near and normalize(query.near) not in context_text:
+            question = "想在哪个地标或商圈附近找餐厅？请补充明确的位置。"
+        else:
+            try:
+                choices = await self.restaurant_search.search(query)
+                question = choice_question(choices) if choices else "高德地图这次没有查到能核实符合条件的餐厅。你愿意调整步行范围、预算或集合点吗？"
+            except RestaurantSearchError as exc:
+                question = str(exc)
+        source_refs = sorted(ref for ref in refs if ref.startswith(("scr_", "input:")))[:20]
+        if not source_refs:
+            raise ToolError("餐厅搜索需要至少一条授权线索")
+        self.store.clarify(task["id"], task["revision"], {"question": question, "source_refs": source_refs},
+                           restaurant_choices=[choice.model_dump() for choice in choices] or None)
 
     def validate_card(self, arguments, task):
         card = Card.model_validate(arguments).model_dump()

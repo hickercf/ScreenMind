@@ -26,7 +26,7 @@ def card(key, title, value, detail="", rows=(), segments=(), tone="neutral"):
             "rows": list(rows), "segments": list(segments), "tone": tone}
 
 
-def party_cards(data, scheduled_at=None):
+def party_cards(data, scheduled_at=None, restaurant=None):
     plan = PartyState.model_validate(data)
     people = {p.id: p for p in plan.participants}
     groups = [(label, tone, [p.name for p in people.values() if p.status == status])
@@ -35,7 +35,17 @@ def party_cards(data, scheduled_at=None):
                   ("tentative", "待确认", "attention"),
                   ("declined", "退出", "muted"))]
     count = len(groups[0][2])
-    overview = card("venue", "聚会安排", plan.location, rows=[row("时间", party_time_label(plan.time, scheduled_at))])
+    venue_rows = [row("时间", party_time_label(plan.time, scheduled_at))]
+    if restaurant:
+        venue_rows.append(row("地点来源", "高德地图"))
+        if restaurant.get("address"):
+            venue_rows.append(row("地址", restaurant["address"]))
+        if restaurant.get("walk_seconds") is not None:
+            minutes = (restaurant["walk_seconds"] + 59) // 60
+            venue_rows.append(row("从集合点步行", f"约 {minutes} 分钟" if minutes else "就在集合点旁"))
+        if restaurant.get("cost_yuan") is not None:
+            venue_rows.append(row("参考人均", f"{restaurant['cost_yuan']:g} 元"))
+    overview = card("venue", "聚会安排", plan.location, rows=venue_rows)
     attendees = card("attendees", "参与情况", f"{count} 人参加",
                      rows=[row(label, "、".join(names), tone) for label, tone, names in groups if names],
                      segments=[{"label": label, "count": len(names), "tone": tone}
@@ -67,7 +77,7 @@ def party_cards(data, scheduled_at=None):
 
 def cards_for(state, fallback=()):
     if state.get("plan"):
-        return party_cards(state["plan"], state.get("scheduled_at"))
+        return party_cards(state["plan"], state.get("scheduled_at"), state.get("restaurant"))
     items = state.get("items")
     if isinstance(items, dict):
         return [card("slot:" + key, "日程", data["title"],

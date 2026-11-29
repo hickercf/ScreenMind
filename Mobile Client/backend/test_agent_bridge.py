@@ -7,11 +7,16 @@ import tempfile
 import time
 import unittest
 from contextlib import closing
+from dataclasses import replace
 from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+import httpx
 from backend import main
+from screenmind.agents.base import tool_call
+from screenmind.api import create_app as create_agent_app
+from screenmind.restaurant_search import AmapRestaurantSearch
 
 
 class AgentBridgeTests(unittest.TestCase):
@@ -79,6 +84,58 @@ class AgentBridgeTests(unittest.TestCase):
         event = self.upload(json.dumps({'schedule_changes': [{'id': 'meeting', 'title': '组会', 'at': '2026-12-10T18:00:00+08:00'}]}))
         task, _ = self.start(work, [event])
         return work, event, self.wait(task['id'])
+
+    def test_amap_restaurant_choice_through_mobile_gateway(self):
+        class Provider:
+            mode = "openai-compatible"
+
+            async def complete(self, messages, tools):
+                evidence = next((json.loads(m["content"]) for m in messages if m["role"] == "tool"), None)
+                if evidence is None:
+                    return tool_call("read_screens", {})
+                if not evidence["authenticated_user_inputs"]:
+                    return tool_call("search_amap_restaurants", {"city": "北京", "keyword": "面馆"})
+                return tool_call("present_party", {
+                    "state": {"title": "聚餐", "time": "2026年12月5日 19:00", "location": "待确认",
+                              "participants": [{"id": "a", "name": "小桃"}]},
+                    "source_refs": [evidence["screens"][0]["blocks"][0]["source_ref"]],
+                })
+
+            async def close(self):
+                pass
+
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"status": "1", "pois": [
+            {"id": "m1", "name": "清汤面馆", "type": "餐饮服务;中餐厅;面馆", "typecode": "050100", "address": "望京路 10 号"},
+            {"id": "m2", "name": "手工面馆", "type": "餐饮服务;中餐厅;面馆", "typecode": "050100", "address": "望京路 12 号"},
+        ]}))
+        search = AmapRestaurantSearch("test-key", transport=transport)
+        hub = self.client.app.state.agent_hub
+        with (patch.object(hub, "settings", replace(hub.settings, amap_web_key="test-key")),
+              patch("backend.agent_bridge.create_app", side_effect=lambda cfg: create_agent_app(cfg, provider=Provider())),
+              patch("screenmind.worker.AmapRestaurantSearch", return_value=search)):
+            work = self.work("party")
+            event = self.upload("2026年12月5日 19:00 在北京找面馆")
+            submitted, _ = self.start(work, [event])
+            task = self.wait(submitted["id"])
+            output = task["interaction"]
+            route = f"agent/tasks/{task['id']}"
+            self.assertEqual(output["kind"], "clarification")
+            self.assertEqual(len(output["restaurant_choices"]), 2)
+            self.assertEqual(self.req("GET", route, user=self.b).status_code, 404)
+            home = self.req("GET", "home/sdui").json()
+            self.assertFalse(any(event.get("sourceTaskId") == task["id"] for event in home["events"]))
+
+            reply = self.response(task, "answer", question_id=output["question_id"], answer="2")
+            response = self.req("POST", route + "/responses", reply)
+            self.assertEqual(response.status_code, 202, response.text)
+            selected = self.wait(task["id"])
+            self.assertEqual(selected["memory_proposal"]["plan"]["location"], "手工面馆")
+            accept = self.response(selected, "accept_state", proposal_id=selected["interaction"]["proposal_id"])
+            response = self.req("POST", route + "/responses", accept)
+            self.assertEqual(response.status_code, 202, response.text)
+            deck = self.req("GET", f"agent/works/{work['id']}/plan").json()
+            self.assertEqual(deck["version"], 1)
+            self.assertEqual(deck["confirmed"][0]["value"], "手工面馆")
 
     def test_memory_and_delegation_endpoints_preserve_account_isolation(self):
         w = self.work()

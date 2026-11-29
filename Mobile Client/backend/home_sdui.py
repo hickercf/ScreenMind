@@ -653,9 +653,9 @@ def _collect_agent_cards(agent_hub, user_id: str) -> tuple[list[dict[str, Any]],
                 "time": time_str,
                 "_sortMin": sort_min,
                 "title": f"{party_title}（{len(attending)}人）",
-                "subtitle": f"{plan.get('location', '待确认地点')} · 云端聚会 v{version}",
+                "subtitle": plan.get("location") or "待确认地点",
                 "badge": "已确认",
-                "entities": [f"确定 {len(attending)} 人", plan.get("location", "待确认"), f"v{version}"],
+                "entities": [f"确定 {len(attending)} 人", plan.get("location", "待确认")],
                 "selectedPlanIdx": 0,
                 "scheduledAt": at_iso,
                 "detailBlocks": ["SOURCE_DETAIL"],
@@ -676,6 +676,8 @@ def _collect_agent_cards(agent_hub, user_id: str) -> tuple[list[dict[str, Any]],
             pending_rows = []
         for row in pending_rows:
             task = store.task(row["id"])
+            if (task.get("interaction") or {}).get("kind") == "clarification":
+                continue
             card_data = task.get("card") or {}
             cat, theme_key = classify_category(work["title"] + " " + card_data.get("summary", ""), subagent_id)
             active_cards.append({

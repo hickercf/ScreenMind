@@ -2,6 +2,7 @@
 from typing import Annotated, Literal
 from pydantic import Field, TypeAdapter
 from .models import StrictModel, Identifier, Text, ShortText, Card
+from .restaurant_search import MAX_CHOICES, RestaurantChoice
 
 PROTOCOL = "cloud-v1"
 
@@ -24,6 +25,9 @@ class Clarification(Envelope):
     question_id: Identifier
     question: ShortText
     source_refs: list[str] = Field(min_length=1, max_length=20)
+    restaurant_choices: list[RestaurantChoice] | None = Field(
+        default=None, min_length=1, max_length=MAX_CHOICES, exclude_if=lambda value: value is None,
+    )
 
 
 class StateProposal(Envelope):

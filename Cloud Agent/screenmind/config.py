@@ -52,6 +52,7 @@ class Settings:
     caldav_url: str = ""
     caldav_username: str = ""
     caldav_password: str = field(default="", repr=False)
+    amap_web_key: str = field(default="", repr=False)
 
     def __post_init__(self):
         if self.memory_mode not in {"basic", "hybrid", "structured"} or self.memory_extractor not in {"raw", "simplemem", "structured"} or self.embedding not in {"hash-demo", "qwen"}:
@@ -103,5 +104,6 @@ class Settings:
             caldav_url=values.get("SCREENMIND_CALDAV_URL", ""),
             caldav_username=values.get("SCREENMIND_CALDAV_USERNAME", ""),
             caldav_password=values.get("SCREENMIND_CALDAV_PASSWORD", ""),
+            amap_web_key=values.get("SCREENMIND_AMAP_WEB_KEY", "").strip(),
         )
 

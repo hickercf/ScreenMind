@@ -307,7 +307,7 @@ class Store:
         with self.transaction():
             return self._action(tid, body)
 
-    def _action(self, tid, body, protocol_response=False):
+    def _action(self, tid, body, protocol_response=False, restaurant_choice=None):
         task = self.task(tid)
         if self.replay("action:" + tid, body):
             return task, True
@@ -370,7 +370,8 @@ class Store:
             self.event(tid, "memory.committed", {"work_id": work["id"], "version": version})
         self.db.execute("UPDATE tasks SET status=?,revision=?,screen_ids=?,previous_card=?,error=NULL,updated_at=? WHERE id=?",
                         (status, revision, encode(ids), encode(previous) if previous else None, now(), tid))
-        self.db.execute("INSERT INTO inputs(task_id,revision,payload) VALUES(?,?,?)", (tid, revision, encode(body)))
+        recorded = dict(body, restaurant_choice=restaurant_choice) if restaurant_choice else body
+        self.db.execute("INSERT INTO inputs(task_id,revision,payload) VALUES(?,?,?)", (tid, revision, encode(recorded)))
         if kind == "revise" and task["work_id"]:
             from .memory_service import enqueue
             enqueue(self, task["work_id"], f"input:{tid}:{revision}")
@@ -439,7 +440,7 @@ class Store:
         self.db.execute("INSERT INTO interactions VALUES(?,?,?)", (task["id"], version, encode(value)))
         self.event(task["id"], "interaction.published", {"kind": value["kind"], "output_version": version, "revision": task["revision"]})
 
-    def clarify(self, tid, revision, question):
+    def clarify(self, tid, revision, question, restaurant_choices=None):
         from .memory import ContextBuilder
         from .interactions import Question
         question = Question.model_validate(question).model_dump()
@@ -451,7 +452,8 @@ class Store:
                 raise DomainError("澄清交互需要 cloud-v1 协议", 422)
             if not set(question["source_refs"]).issubset(ContextBuilder.source_refs(task["memory_context"])):
                 raise DomainError("澄清引用不在当前上下文中", 422)
-            self._save_interaction(task, {"kind": "clarification", "question_id": "question_" + uuid.uuid4().hex[:16], **question})
+            self._save_interaction(task, {"kind": "clarification", "question_id": "question_" + uuid.uuid4().hex[:16],
+                                         "restaurant_choices": restaurant_choices, **question})
             self.db.execute("UPDATE tasks SET status='waiting_input',memory_proposal=NULL,updated_at=? WHERE id=?", (now(), tid))
         return True
 
@@ -484,12 +486,18 @@ class Store:
                 key = "question_id" if kind == "answer" else "proposal_id"
                 if body[key] != output[key]:
                     raise DomainError("回应目标不匹配", 422)
+                choice = None
+                if kind == "answer" and output.get("restaurant_choices"):
+                    from .restaurant_search import find_choice
+                    choice = find_choice(body["answer"], output["restaurant_choices"])
+                    if choice is None:
+                        raise DomainError("请回复候选编号或完整店名。", 422)
                 # Convert only authenticated responses, using the saved server-side candidate.
                 action = ActionInput(event_id=body["event_id"], expected_revision=task["revision"],
                     kind={"answer": "revise", "accept_state": "confirm", "reject_state": "cancel"}[kind],
                     card_version=task["card_version"] if kind == "accept_state" else None,
                     message=body.get("answer", "")).model_dump(mode="json")
-                self._action(tid, action, protocol_response=True)
+                self._action(tid, action, protocol_response=True, restaurant_choice=choice)
             self.receipt("response:" + tid, body, tid)
             self.event(tid, "interaction.responded", {"kind": kind, "output_version": output["output_version"]})
         return self.task(tid), False

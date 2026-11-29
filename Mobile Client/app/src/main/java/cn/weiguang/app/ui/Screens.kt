@@ -160,15 +160,28 @@ fun WeiguangRoot(model: AppViewModel) {
         }
     }
     val calendarPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) model.readCalendar() else model.message = "日历授权已取消，可以继续手动添加" }
-    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) model.location() else model.message = "定位授权已取消，可以手动记录地点" }
+    var requestingLocationFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val account = requestingLocationFor
+        requestingLocationFor = null
+        if (account != null && account == model.session.value?.accountKey) {
+            if (granted) model.location(account) else model.message = "未授权大致位置，你仍可以手动记录地点。"
+        }
+    }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) model.notifyTest() else model.message = "通知授权已取消" }
     val requestCalendar = {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) model.readCalendar()
         else calendarPermission.launch(Manifest.permission.READ_CALENDAR)
     }
-    val requestLocation = {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) model.location()
-        else locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+    val requestLocation: () -> Unit = {
+        session?.accountKey?.let { account ->
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                model.location(account)
+            } else {
+                requestingLocationFor = account
+                locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+        }
     }
     val requestNotification = {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)

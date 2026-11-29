@@ -7,6 +7,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Literal
 from pydantic import Field, model_validator
 from ..models import Identifier, StrictModel
+from ..restaurant_search import normalize, task_search_context
 from .base import Proposal, ToolError, tool_call
 
 
@@ -14,6 +15,7 @@ PARTY_ZONE = timezone(timedelta(hours=8))
 _ABSOLUTE_TIME = re.compile(r"(\d{4})[年-](\d{1,2})[月-](\d{1,2})日?\s*T?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?")
 _DATE_PENDING_SUFFIX = re.compile(r"(?:\s*[（(]日期待确认[）)])+\s*$")
 _RELATIVE_TIME = re.compile(r"(今天|今日|今晚|明天|后天|(?:(下|本|这)?周([一二三四五六日天])))\s*(\d{1,2}):(\d{2})")
+_UNVERIFIED_BOOKING = re.compile(r"(?:可(?:以)?|支持)(?:预[订定]|预约|订[位座桌])|(?:无需|不用|无须)等位")
 
 
 def aware_time(value):
@@ -243,6 +245,16 @@ source_refs 只能来自本次 read_screens 的屏幕、memory.source_ref 或 au
             raise ToolError("方案必须引用本次屏幕证据")
         plan = _chat_payment_plan(draft.state, context)
         old_state = (context.memory or {}).get("state") or {}
+        restaurant = context.task.get("selected_restaurant")
+        if restaurant:
+            if any(_UNVERIFIED_BOOKING.search(duty.title) for duty in plan.responsibilities):
+                raise ToolError("订位情况和实时等位仍需向门店核实。请改用待核实的表述，保留用户明确安排的分工。")
+            plan = plan.model_copy(update={"location": restaurant["name"]})
+        elif old_state.get("plan", {}).get("location") == plan.location:
+            restaurant = old_state.get("restaurant")
+        elif context.task.get("restaurant_search_enabled") and plan.location != "待确认":
+            if normalize(plan.location) not in task_search_context(context.task):
+                raise ToolError("新的餐厅地点需要高德搜索并由用户选择。已有约定请使用原文店名。")
         scheduled_at = proposed_party_start(plan.time, context, set(draft.source_refs), old_state)
         people = {p.id: p for p in plan.participants}
         attending = [p for p in people.values() if p.status == "attending"]
@@ -255,10 +267,16 @@ source_refs 只能来自本次 read_screens 的屏幕、memory.source_ref 或 au
                            "origin": "source", "editable": False})
 
         add("schedule", "时间与地点", party_time_label(plan.time, scheduled_at) + " · " + plan.location)
+        if restaurant:
+            location_details = [restaurant["name"], "高德地图", restaurant["address"], restaurant["category"]]
+            add("restaurant", "餐厅来源", " · ".join(part for part in location_details if part))
+            add("venue_check", "到店前核对", "菜品口味、实时等位和订位情况请向门店确认。")
         add("attendance", "参与情况", f"确定参加 {len(attending)} 人；待确认 {len(tentative)} 人；退出 {len(declined)} 人")
         add("members", "成员状态", "；".join(p.name + "：" + {"attending": "参加", "tentative": "待确认", "declined": "退出"}[p.status] for p in people.values()))
         risks = []
-        if plan.fixed_cost_cents is None:
+        if plan.fixed_cost_cents is None and restaurant and restaurant.get("cost_yuan") is not None:
+            add("cost", "费用估算", f"高德地图参考人均 {restaurant['cost_yuan']:g} 元")
+        elif plan.fixed_cost_cents is None:
             add("cost", "费用估算", "缺少固定总价，暂不计算人均费用")
         elif not attending:
             add("cost", "费用估算", "目前没有确定参加者，不能计算人均费用")
@@ -303,8 +321,10 @@ source_refs 只能来自本次 read_screens 的屏幕、memory.source_ref 或 au
         seen = list(dict.fromkeys(old_state.get("processed_sources", []) + sorted(screen_refs)))
         if len(seen) > 2000:
             raise ToolError("该聚会已达到示例记忆容量，请归档后创建新事项")
-        return Proposal({"type": "information", "title": plan.title, "summary": summary, "fields": fields},
-                        {"plan": plan.model_dump(), "scheduled_at": scheduled_at, "processed_sources": seen})
+        state = {"plan": plan.model_dump(), "scheduled_at": scheduled_at, "processed_sources": seen}
+        if restaurant:
+            state["restaurant"] = restaurant
+        return Proposal({"type": "information", "title": plan.title, "summary": summary, "fields": fields}, state)
 
     def mock_reply(self, messages):
         from ..providers import ProviderError

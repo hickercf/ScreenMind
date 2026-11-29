@@ -46,6 +46,16 @@ python -m uvicorn screenmind.api:create_app --factory --host 127.0.0.1 --port 87
 
 另有“可能来不了”示例，用于验证待确认状态。创建多个 Party 会生成各自独立的 work_id 和记忆。默认 mock 使用明确的演示文本格式，不具备通用自然语言理解能力；详见 [SubAgent 扩展与 Party 约束](docs/subagents.md)。
 
+### 用高德地图找聚餐地点
+
+在运行手机网关或 Cloud Agent 的服务端设置 `SCREENMIND_AMAP_WEB_KEY`，使用高德开放平台的 Web 服务 Key，并启用真实模型。发布版 Android 的「回答问题」和「确认更新事项」入口可以完成这条流程。
+
+1. 在「聚会协调」里提供城市、商圈或具体地标，并提出找餐厅的要求。如果只说了「市图书馆附近」，需要补充城市。
+2. 按已知的步行时限和人均预算筛选门店，最多提供三家。每家列出可用的地址、品类、参考人均和预计步行时间。菜品口味、实时等位和订位向门店核实。
+3. 用户回复编号或完整店名。若还有多个时间待选，先补齐时间，再查看单一候选。确认后写入正式方案，方案看板保留门店来源和地址。
+
+外部地图请求使用搜索所需的城市、地点、简短餐饮关键词和坐标。步行时限和预算在服务端用于筛选。[高德地点搜索](https://lbs.amap.com/api/webservice/guide/api/newpoisearch) · [高德步行路线](https://lbs.amap.com/api/webservice/guide/api/newroute)
+
 ## 已实现的边界
 
 | 能力 | 当前实现 |

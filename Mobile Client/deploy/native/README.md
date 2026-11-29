@@ -48,6 +48,8 @@ sudo systemctl status certbot.timer --no-pager
 
 8765 只监听本机，无需对公网开放。站点首页跳转 `/download`；APP 服务地址填写 `https://agent.qwertyuiopasdf.asia`，不加接口路径。
 
+聚会协调和首页地点功能共用高德地图的 Web 服务 Key。将 Key 设为 `/etc/screenmind/screenmind.env` 内的 `SCREENMIND_AMAP_WEB_KEY`，保留文件的现有属主及 `640` 权限。部署后端并重启服务后，用测试账号创建聚会事项，验证地标、周边餐厅和步行路线三类请求。[高德申请 Web 服务 Key](https://lbs.amap.com/api/webservice/create-project-and-key)
+
 ## 更新与备份
 
 后端更新：先备份数据、更新源码与依赖，再 `sudo systemctl restart screenmind`，检查健康接口及一次实际任务。APK 没有改动时无需重新发布 APP。

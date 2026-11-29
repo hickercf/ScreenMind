@@ -25,6 +25,8 @@ import org.json.JSONArray
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 
@@ -373,11 +375,20 @@ class AppViewModel(application: Application, private val savedState: SavedStateH
         }
     }
     fun readCalendar() = action { calendarEntries = capture.calendar() }
-    fun location() = action {
+    fun location(account: String) = action {
+        if (session.value?.accountKey != account) return@action
         val point = capture.location()
+        if (session.value?.accountKey != account) return@action
+        val sampledAt = Instant.ofEpochMilli(point.time)
+        val localTime = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE)
+            .format(sampledAt.atZone(ZoneId.systemDefault()))
+        val details = buildList {
+            add(String.format(Locale.US, "大致位置（纬度 %.4f，经度 %.4f）", point.latitude, point.longitude))
+            if (point.hasAccuracy()) add(String.format(Locale.US, "定位范围约 %.0f 米", point.accuracy))
+            add("记录于 $localTime")
+        }
         openEditor(EditorDraft(
-            text = String.format(Locale.US, "位置 %.4f, %.4f\n估计精度 %.0f 米\n定位采样 %s", point.latitude, point.longitude, point.accuracy, Instant.ofEpochMilli(point.time)),
-            source = "location", type = "location", occurredAt = Instant.ofEpochMilli(point.time).toString()
+            text = details.joinToString("\n"), source = "location", type = "location", occurredAt = sampledAt.toString()
         ))
     }
     fun notifyTest() = action { capture.notifyTest(); message = "手机通知已发出，请人工检查穿戴设备是否收到" }
