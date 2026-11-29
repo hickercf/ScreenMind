@@ -1,0 +1,281 @@
+{
+  "prior_timeout": {
+    "status": "failed",
+    "revision": 1,
+    "error": "任务执行超时，可稍后重试",
+    "trace": [
+      {
+        "at_s": 0.03,
+        "event": "model.requested",
+        "revision": 1,
+        "step": 1
+      },
+      {
+        "at_s": 0.73,
+        "event": "tool.started",
+        "revision": 1,
+        "tool": "read_screens"
+      },
+      {
+        "at_s": 0.73,
+        "event": "tool.finished",
+        "revision": 1,
+        "tool": "read_screens"
+      },
+      {
+        "at_s": 0.73,
+        "event": "model.requested",
+        "revision": 1,
+        "step": 2
+      },
+      {
+        "at_s": 120.03,
+        "event": "worker.failed",
+        "revision": 1,
+        "error": "任务执行超时，可稍后重试"
+      }
+    ]
+  },
+  "isolated_candidate": {
+    "status": "waiting_input",
+    "revision": 1,
+    "error": null,
+    "trace": [
+      {
+        "at_s": 0.05,
+        "event": "model.requested",
+        "revision": 1,
+        "step": 1
+      },
+      {
+        "at_s": 0.89,
+        "event": "tool.started",
+        "revision": 1,
+        "tool": "read_screens"
+      },
+      {
+        "at_s": 0.9,
+        "event": "tool.finished",
+        "revision": 1,
+        "tool": "read_screens"
+      },
+      {
+        "at_s": 0.9,
+        "event": "model.requested",
+        "revision": 1,
+        "step": 2,
+        "read_timeout_seconds": 120.0
+      },
+      {
+        "at_s": 36.56,
+        "event": "tool.started",
+        "revision": 1,
+        "tool": "present_schedule"
+      },
+      {
+        "at_s": 36.57,
+        "event": "tool.finished",
+        "revision": 1,
+        "tool": "present_schedule"
+      },
+      {
+        "at_s": 36.57,
+        "event": "worker.finished",
+        "revision": 1,
+        "elapsed_ms": 36524
+      }
+    ]
+  },
+  "production_retry": {
+    "status": "waiting_input",
+    "revision": 2,
+    "error": null,
+    "trace": [
+      {
+        "at_s": 0.03,
+        "event": "model.requested",
+        "revision": 1,
+        "step": 1
+      },
+      {
+        "at_s": 0.73,
+        "event": "tool.started",
+        "revision": 1,
+        "tool": "read_screens"
+      },
+      {
+        "at_s": 0.73,
+        "event": "tool.finished",
+        "revision": 1,
+        "tool": "read_screens"
+      },
+      {
+        "at_s": 0.73,
+        "event": "model.requested",
+        "revision": 1,
+        "step": 2
+      },
+      {
+        "at_s": 120.03,
+        "event": "worker.failed",
+        "revision": 1,
+        "error": "任务执行超时，可稍后重试"
+      },
+      {
+        "at_s": 575.03,
+        "event": "model.requested",
+        "revision": 2,
+        "step": 1
+      },
+      {
+        "at_s": 575.63,
+        "event": "tool.started",
+        "revision": 2,
+        "tool": "read_screens"
+      },
+      {
+        "at_s": 575.64,
+        "event": "tool.finished",
+        "revision": 2,
+        "tool": "read_screens"
+      },
+      {
+        "at_s": 575.64,
+        "event": "model.requested",
+        "revision": 2,
+        "step": 2,
+        "read_timeout_seconds": 120.0
+      },
+      {
+        "at_s": 618.7,
+        "event": "tool.started",
+        "revision": 2,
+        "tool": "present_schedule"
+      },
+      {
+        "at_s": 618.7,
+        "event": "tool.rejected",
+        "revision": 2,
+        "tool": "present_schedule",
+        "reason": "工具参数不符合 Schema，请检查字段、长度、必填项与引用"
+      },
+      {
+        "at_s": 618.7,
+        "event": "model.requested",
+        "revision": 2,
+        "step": 3,
+        "read_timeout_seconds": 120.0
+      },
+      {
+        "at_s": 631.48,
+        "event": "tool.started",
+        "revision": 2,
+        "tool": "present_schedule"
+      },
+      {
+        "at_s": 631.48,
+        "event": "tool.rejected",
+        "revision": 2,
+        "tool": "present_schedule",
+        "reason": "地点、班次、准备事项与备注请使用引用原话中的短句，未知字段请省略"
+      },
+      {
+        "at_s": 631.48,
+        "event": "model.requested",
+        "revision": 2,
+        "step": 4,
+        "read_timeout_seconds": 120.0
+      },
+      {
+        "at_s": 652.28,
+        "event": "tool.started",
+        "revision": 2,
+        "tool": "present_schedule"
+      },
+      {
+        "at_s": 652.28,
+        "event": "tool.finished",
+        "revision": 2,
+        "tool": "present_schedule"
+      },
+      {
+        "at_s": 652.29,
+        "event": "worker.finished",
+        "revision": 2,
+        "elapsed_ms": 77254
+      }
+    ]
+  },
+  "production_repeat": {
+    "status": "waiting_input",
+    "revision": 1,
+    "error": null,
+    "trace": [
+      {
+        "at_s": 0.04,
+        "event": "model.requested",
+        "revision": 1,
+        "step": 1
+      },
+      {
+        "at_s": 0.57,
+        "event": "tool.started",
+        "revision": 1,
+        "tool": "read_screens"
+      },
+      {
+        "at_s": 0.58,
+        "event": "tool.finished",
+        "revision": 1,
+        "tool": "read_screens"
+      },
+      {
+        "at_s": 0.58,
+        "event": "model.requested",
+        "revision": 1,
+        "step": 2,
+        "read_timeout_seconds": 120.0
+      },
+      {
+        "at_s": 47.82,
+        "event": "tool.started",
+        "revision": 1,
+        "tool": "present_schedule"
+      },
+      {
+        "at_s": 47.82,
+        "event": "tool.rejected",
+        "revision": 1,
+        "tool": "present_schedule",
+        "reason": "地点、班次、准备事项与备注请使用引用原话中的短句，未知字段请省略"
+      },
+      {
+        "at_s": 47.82,
+        "event": "model.requested",
+        "revision": 1,
+        "step": 3,
+        "read_timeout_seconds": 120.0
+      },
+      {
+        "at_s": 73.27,
+        "event": "tool.started",
+        "revision": 1,
+        "tool": "present_schedule"
+      },
+      {
+        "at_s": 73.27,
+        "event": "tool.finished",
+        "revision": 1,
+        "tool": "present_schedule"
+      },
+      {
+        "at_s": 73.28,
+        "event": "worker.finished",
+        "revision": 1,
+        "elapsed_ms": 73240
+      }
+    ],
+    "candidate_count": 9,
+    "interaction": "state_proposal"
+  }
+}

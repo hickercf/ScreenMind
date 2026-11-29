@@ -43,15 +43,19 @@ class CompatibleProvider:
             follow_redirects=False, transport=transport,
         )
 
-    async def complete(self, messages, tools):
+    async def complete(self, messages, tools, *, read_timeout=None):
         payload = {"model": self.settings.model, "messages": messages, "tools": tools,
                    "tool_choice": "auto", "stream": False, "max_tokens": 4096}
+        request_options = {}
+        if read_timeout is not None:
+            request_options["timeout"] = httpx.Timeout(self.settings.model_timeout, connect=10, read=read_timeout)
         # Only transient failures are retried, at most twice. No raw error body is exposed.
         for attempt in range(3):
             try:
                 response = await self.client.post(
                     self.settings.base_url + "/chat/completions", json=payload,
                     headers={"Authorization": "Bearer " + self.settings.model_key},
+                    **request_options,
                 )
                 if response.status_code in {429, 500, 502, 503, 504} and attempt < 2:
                     await asyncio.sleep(0.5 * 2 ** attempt)

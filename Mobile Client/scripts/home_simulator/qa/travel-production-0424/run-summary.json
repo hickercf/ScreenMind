@@ -1,0 +1,24 @@
+{
+  "app": "0.4.24",
+  "version_code": 28,
+  "apk_sha256": "7bea6dddc9b4a6fb67331e289c4cfbe681b77d1607a26fb2cd22d9a895ff2f3c",
+  "input_png_sha256": {
+    "input-1.png": "d0fc5cff3eba354d786b6c7945e33ba2234cbfff1f1daab9848c9d147d58f95b",
+    "input-2.png": "5a8fb97936f92aebb632c7c06bad973b66d31736c5d613dcebb0a4e2d1c79e56",
+    "input-3.png": "e5716495ab403193403e20cfa39b55bce593654d7054a86319c2458961474cfc"
+  },
+  "app_ocr_count": 10,
+  "source_photos": 3,
+  "submitting_via_app": true,
+  "confirmed_timeline_items": 9,
+  "venue_counts": [
+    3,
+    3,
+    3
+  ],
+  "selected_venue": "良记卷饼·粥·凉皮(东站店)",
+  "duplicate_sources_after_confirm": 0,
+  "initial_timeout_observed_seconds": 120.03,
+  "production_worker_seconds": 77.3,
+  "test_account_removed": true
+}

@@ -1,0 +1,11 @@
+{
+  "service": "active",
+  "provider": "openai-compatible",
+  "task_timeout_seconds": 120.0,
+  "model_timeout_seconds": 40.0,
+  "model_step_limit": 6,
+  "per_account_concurrency": 1,
+  "evidence_review": true,
+  "memory_planning": false,
+  "health": "ok"
+}

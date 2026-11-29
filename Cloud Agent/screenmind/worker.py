@@ -5,7 +5,7 @@ import logging
 import time
 from pydantic import ValidationError
 from .models import Card
-from .providers import ProviderError
+from .providers import CompatibleProvider, ProviderError
 from .store import encode
 from .memory import ContextBuilder
 from .interactions import QUESTION_TOOL, Question
@@ -95,14 +95,22 @@ class Worker:
             policy += "\n本服务尚未启用高德搜索。用户要求地图搜索时，如实告知并请其补充已选地点。"
         messages = [{"role": "system", "content": agent.system_prompt + policy}, {"role": "user", "content": encode(context)}]
         evidence_read = False
+        multi_screen_schedule = (isinstance(self.provider, CompatibleProvider) and agent.id == "schedule"
+                                 and task["interaction_protocol"] == "cloud-v1" and len(task["screen_ids"]) > 1)
         started = time.monotonic()
         try:
             async with asyncio.timeout(self.settings.task_timeout):
                 for step in range(self.settings.max_steps):
                     if not self.store.current(tid, revision):
                         return
-                    self.store.event(tid, "model.requested", {"revision": revision, "step": step + 1, "mode": self.provider.mode})
-                    message = await self.provider.complete(messages, tools)
+                    model_event = {"revision": revision, "step": step + 1, "mode": self.provider.mode}
+                    request_options = {}
+                    if multi_screen_schedule and evidence_read and self.settings.task_timeout > self.settings.model_timeout:
+                        # Let the non-streaming proposal use the task budget instead of restarting a slow response.
+                        request_options["read_timeout"] = self.settings.task_timeout
+                        model_event["read_timeout_seconds"] = self.settings.task_timeout
+                    self.store.event(tid, "model.requested", model_event)
+                    message = await self.provider.complete(messages, tools, **request_options)
                     if not self.store.current(tid, revision):
                         return
                     if not isinstance(message, dict):

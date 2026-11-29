@@ -407,6 +407,44 @@ def test_task_timeout(tmp_path):
         assert '超时' in task['error'] and task['card'] is None
 
 
+@pytest.mark.parametrize("subagent, screen_count, proposal_timeout", [
+    ("schedule", 2, 5.0),
+    ("schedule", 1, 1.0),
+    ("information", 2, 1.0),
+])
+def test_multi_screen_schedule_proposal_can_use_task_read_budget(
+    tmp_path, subagent, screen_count, proposal_timeout,
+):
+    reads = []
+    config = Settings(db_path=tmp_path / "schedule.sqlite3", allowed_hosts=("testserver",),
+                      provider="openai-compatible", base_url="https://model.example/v1",
+                      model="test", model_key="secret", model_timeout=1, task_timeout=5)
+
+    async def handler(request):
+        reads.append(request.extensions["timeout"]["read"])
+        payload = json.loads(request.content)
+        last = payload["messages"][-1]
+        if last["role"] == "tool":
+            evidence = json.loads(last["content"])
+            source_ref = evidence["screens"][0]["blocks"][0]["source_ref"]
+            reply = MockProvider.call("ask_clarification", {"question": "几点出发？", "source_refs": [source_ref]})
+        else:
+            reply = MockProvider.call("read_screens", {})
+        return httpx.Response(200, json={"choices": [{"message": reply}]})
+
+    with TestClient(create_app(config, CompatibleProvider(config, httpx.MockTransport(handler)))) as client:
+        work = client.post("/api/works", json={"event_id": "work-1", "title": "行程",
+                                              "subagent_id": subagent})
+        assert work.status_code == 201
+        ids = [upload(client, f"screen-{index}", "12月1日晚上出发") for index in range(screen_count)]
+        task = client.post("/api/tasks", json={"event_id": "task-1", "instruction": "整理行程",
+                                                "screen_ids": ids, "work_id": work.json()["work"]["id"],
+                                                "interaction_protocol": "cloud-v1"})
+        assert task.status_code == 202
+        assert wait_task(client, task.json()["task"]["id"])["interaction"]["kind"] == "clarification"
+        assert reads == [1, proposal_timeout]
+
+
 def test_maximum_block_identifier_and_additional_screen(client):
     original = upload(client, block_id='x'*100)
     task = wait_task(client, create(client,[original])['id'])
