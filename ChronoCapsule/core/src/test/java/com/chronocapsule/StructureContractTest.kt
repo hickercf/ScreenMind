@@ -82,4 +82,29 @@ class StructureContractTest {
         assertEquals(listOf("self", "peer", "self", "peer"), messages.map { it.role })
         assertEquals("11月28日 20:03", messages.first().time)
     }
+
+    @Test fun tightContinuationAcceptsMissingPunctuationAndRaggedWrapping() {
+        fun line(text: String, left: Int, top: Int, right: Int, bottom: Int) =
+            OcrLine(text, .99f, OcrBox(left, top, right, bottom))
+        val lines = listOf(
+            line("阿宁", 320, 108, 400, 135),
+            line("11月29日 20:01", 274, 195, 450, 221),
+            line("好，那就20:45在杭州东站东广场碰头", 76, 409, 530, 442),
+            line("你路上吃吗?我那会儿肯定饿了。", 105, 442, 498, 475),
+            line("这条是下一条独立消息", 105, 502, 385, 535),
+            line("11月29日 20:06", 274, 665, 450, 691),
+            line("第二天晚上还是原来的车。12月2日", 169, 755, 598, 785),
+            line("23:10从杭州东站出发去苏州站", 169, 787, 628, 817),
+        )
+        val messages = ScreenStructurer.structure(lines, 720, 1280).messages
+        assertEquals(
+            listOf(
+                "好，那就20:45在杭州东站东广场碰头你路上吃吗?我那会儿肯定饿了。",
+                "这条是下一条独立消息",
+                "第二天晚上还是原来的车。12月2日23:10从杭州东站出发去苏州站",
+            ),
+            messages.map { it.text },
+        )
+        assertEquals(listOf("peer", "peer", "self"), messages.map { it.role })
+    }
 }

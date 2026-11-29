@@ -1,0 +1,126 @@
+[
+  {
+    "date": "2026-12-01T19:40:00+08:00",
+    "end": "2026-12-01T20:35:00+08:00",
+    "title": "上海虹桥 G7521 出发去杭州东站",
+    "details": {
+      "destination": "杭州东站",
+      "kind": "departure",
+      "origin": "上海虹桥",
+      "preparations": [
+        "带身份证"
+      ],
+      "service": "G7521"
+    }
+  },
+  {
+    "date": "2026-12-01T20:45:00+08:00",
+    "end": null,
+    "title": "杭州东站东广场碰头",
+    "details": {
+      "kind": "meeting",
+      "place": "杭州东站东广场"
+    }
+  },
+  {
+    "date": "2026-12-01T21:10:00+08:00",
+    "end": null,
+    "title": "晚饭（店未定，待推荐）",
+    "details": {
+      "kind": "dining",
+      "recommendation": {
+        "budget_yuan": 80,
+        "city": "杭州",
+        "kind": "restaurant",
+        "max_walk_minutes": 15,
+        "near": "杭州东站",
+        "prefer_mild": true
+      }
+    }
+  },
+  {
+    "date": "2026-12-01T22:10:00+08:00",
+    "end": null,
+    "title": "杭州东站附近入住（未订，待推荐）",
+    "details": {
+      "kind": "lodging",
+      "recommendation": {
+        "budget_yuan": 300,
+        "city": "杭州",
+        "kind": "hotel",
+        "late_check_in": true,
+        "max_walk_minutes": 15,
+        "near": "杭州东站"
+      }
+    }
+  },
+  {
+    "date": "2026-12-02T10:30:00+08:00",
+    "end": null,
+    "title": "西湖湖滨碰头",
+    "details": {
+      "kind": "meeting",
+      "notes": [
+        "午饭到时候再说先别排"
+      ],
+      "place": "西湖湖滨",
+      "preparations": [
+        "出门前查一下天气",
+        "带雨伞"
+      ]
+    }
+  },
+  {
+    "date": "2026-12-02T23:10:00+08:00",
+    "end": "2026-12-03T00:50:00+08:00",
+    "title": "杭州东站出发去苏州站",
+    "details": {
+      "destination": "苏州站",
+      "kind": "departure",
+      "notes": [
+        "还是原来的车"
+      ],
+      "origin": "杭州东站"
+    }
+  },
+  {
+    "date": "2026-12-03T00:55:00+08:00",
+    "end": null,
+    "title": "苏州站南广场碰头",
+    "details": {
+      "kind": "meeting",
+      "place": "苏州站南广场"
+    }
+  },
+  {
+    "date": "2026-12-03T01:15:00+08:00",
+    "end": null,
+    "title": "苏州站附近入住（未订，待推荐）",
+    "details": {
+      "kind": "lodging",
+      "recommendation": {
+        "budget_yuan": 350,
+        "city": "苏州",
+        "kind": "hotel",
+        "late_check_in": true,
+        "max_walk_minutes": 20,
+        "near": "苏州站"
+      }
+    }
+  },
+  {
+    "date": "2026-12-03T09:30:00+08:00",
+    "end": "2026-12-03T11:30:00+08:00",
+    "title": "苏州博物馆本馆参观",
+    "details": {
+      "kind": "visit",
+      "notes": [
+        "从东北街入口入馆"
+      ],
+      "place": "苏州博物馆本馆",
+      "preparations": [
+        "带预约凭证"
+      ]
+    }
+  }
+]

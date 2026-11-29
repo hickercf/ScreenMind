@@ -4,6 +4,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from screenmind.restaurant_search import TravelVenueRequest
 
 from backend import home_context, main
 from backend.home_context import HomeContext
@@ -70,6 +71,58 @@ def test_city_can_be_saved_with_provider_disabled(gateway):
     assert saved.json()["weather"] == {"status": "unavailable"}
     assert context(gateway, alice)["homeContext"]["city"]["name"] == "上海"
     assert context(gateway, bob)["homeContext"]["city"] is None
+
+
+def test_travel_venue_recommendation_respects_walk_and_does_not_treat_poi_cost_as_room_rate(gateway):
+    calls = []
+
+    def upstream(request):
+        path = request.url.path
+        calls.append(path)
+        if path == "/v5/place/text":
+            assert request.url.params["keywords"] == "苏州站"
+            return httpx.Response(200, json={"status": "1", "pois": [{"name": "苏州站", "location": "120.61,31.33"}]})
+        if path == "/v5/place/around":
+            kind = request.url.params["types"]
+            items = ([
+                ("near-hotel", "站旁旅馆", "100101", "宾馆酒店", "120.611,31.33", "228"),
+                ("far-hotel", "远处旅馆", "100101", "宾馆酒店", "120.612,31.33", "96"),
+            ] if kind == "100000" else [
+                ("near-meal", "清汤面馆", "050100", "面馆", "120.611,31.33", "56"),
+                ("expensive", "超预算餐厅", "050100", "家常菜", "120.612,31.33", "100"),
+            ])
+            return httpx.Response(200, json={"status": "1", "pois": [
+                {"id": ident, "name": name, "typecode": code, "type": category, "address": "测试路",
+                 "location": coord, "business": {"cost": cost}}
+                for ident, name, code, category, coord, cost in items]})
+        assert path == "/v5/direction/walking"
+        seconds = "601" if request.url.params["destination"].startswith("120.612") else "482"
+        return httpx.Response(200, json={"status": "1", "route": {"paths": [{"cost": {"duration": seconds}}]}})
+
+    old, client = provider(gateway, upstream)
+    ask = gateway.app.state.home_context.recommendations
+    try:
+        hotel = TravelVenueRequest(kind="hotel", city="苏州", near="苏州站", max_walk_minutes=10,
+                                   budget_yuan=180, late_check_in=True)
+        result = gateway.portal.call(ask, "alice", hotel)
+        assert result["status"] == "available"
+        option, = result["options"]
+        assert option["placeId"] == "near-hotel"
+        assert any("步行约 9 分钟" in reason for reason in option["reasons"])
+        assert all("元" not in reason for reason in option["reasons"])
+        assert "每晚 180 元以内" in result["requirements"]
+        assert "房价、房态和最晚入住时间" in result["notice"]
+        before = len(calls)
+        assert gateway.portal.call(ask, "alice", hotel) == result and len(calls) == before
+
+        meal = TravelVenueRequest(kind="restaurant", city="苏州", near="苏州站", max_walk_minutes=10,
+                                  budget_yuan=80, prefer_mild=True)
+        result = gateway.portal.call(ask, "alice", meal)
+        option, = result["options"]
+        assert option["placeId"] == "near-meal"
+        assert "高德参考人均 56 元" in option["reasons"]
+    finally:
+        restore(gateway, old, client)
 
 
 def test_weather_uses_observation_timestamp_and_does_not_fetch_on_snapshot(gateway, monkeypatch):

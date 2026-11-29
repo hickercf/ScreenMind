@@ -1,0 +1,24 @@
+{
+  "device": "Android 15 emulator",
+  "apk_version_code": 27,
+  "apk_sha256": "92aff750aa08093b2a9700daa51af77ac886d7db7a7605e376b6d9a1d119eba9",
+  "inference_provider": "openai-compatible",
+  "venue_provider": "Amap Web service live",
+  "input_png_sha256": {
+    "input-1.png": "d0fc5cff3eba354d786b6c7945e33ba2234cbfff1f1daab9848c9d147d58f95b",
+    "input-2.png": "5a8fb97936f92aebb632c7c06bad973b66d31736c5d613dcebb0a4e2d1c79e56",
+    "input-3.png": "e5716495ab403193403e20cfa39b55bce593654d7054a86319c2458961474cfc"
+  },
+  "manual_body_edits": 0,
+  "ocr_messages": 10,
+  "events_selected_in_app": 3,
+  "task_sources_verified_against_app_ocr": true,
+  "schedule_items": 9,
+  "venue_cards": 3,
+  "candidate_counts": [
+    3,
+    3,
+    3
+  ],
+  "duplicate_ocr_cards_after_confirm": 0
+}

@@ -7,8 +7,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -158,14 +163,33 @@ internal fun HomeAgendaView(
 @Composable
 internal fun SourceDetailSheet(card: AuraCard, dateLabel: String, onClose: () -> Unit, onEdit: (() -> Unit)?,
                               onAgent: (() -> Unit)?, onConfirm: () -> Unit, onComplete: () -> Unit, onDismiss: () -> Unit,
-                              place: HomePlace? = null, onPlace: (() -> Unit)? = null) {
+                              place: HomePlace? = null, onPlace: (() -> Unit)? = null,
+                              venueResults: ScheduleVenueResults? = null, onVenueRetry: (() -> Unit)? = null,
+                              onChooseVenue: ((String) -> Unit)? = null) {
     val palette = auraPalette(card.themeKey)
-    ModalBottomSheet(onDismissRequest = onClose, containerColor = AuraColors.SheetBg, contentColor = AuraColors.TextPrimary) {
+    val schedule = card.scheduleDetails
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = schedule != null)
+    val category = when (schedule?.kind) {
+        "departure", "arrival" -> "出行"
+        "visit" -> "参观"
+        "dining" -> "用餐"
+        "lodging" -> "住宿"
+        else -> if (schedule == null) palette.label else "日程"
+    }
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState,
+        containerColor = AuraColors.SheetBg, contentColor = AuraColors.TextPrimary) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("${palette.label} · ${card.badge}", color = palette.accent, fontSize = 13.sp)
+            Text("$category · ${card.badge}", color = palette.accent, fontSize = 13.sp)
             Text(card.title, fontWeight = FontWeight.SemiBold, fontSize = 22.sp)
-            Text(listOf(dateLabel, card.subtitle).filter { it.isNotBlank() }.joinToString(" · "), color = AuraColors.TextSecondary)
+            if (schedule == null) {
+                Text(listOf(dateLabel, card.subtitle).filter { it.isNotBlank() }.joinToString(" · "), color = AuraColors.TextSecondary)
+            } else {
+                ScheduleOverview(schedule, dateLabel, palette.accent)
+            }
+            schedule?.recommendation?.let { query ->
+                VenueRecommendations(query, venueResults, place?.id, onVenueRetry, onChooseVenue, palette.accent)
+            }
             val facts = remember(card.category, card.originalText) { card.sourceFacts() }
             if (facts.isNotEmpty()) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -191,12 +215,110 @@ internal fun SourceDetailSheet(card: AuraCard, dateLabel: String, onClose: () ->
                 Text("原始线索", color = palette.accent, fontSize = 12.sp)
                 Text(clueDisplayText(card.originalText))
             }
-            card.notes.forEach { Text(it.text, color = AuraColors.TextSecondary) }
+            if (schedule == null) card.notes.forEach { Text(it.text, color = AuraColors.TextSecondary) }
             if (onAgent != null) Button(onClick = onAgent) { Text(if (card.sourceTaskId != null) "处理关联任务" else "查看云端事项") }
             else if (card.lifecycleStage == LifecycleStage.PROPOSAL) Button(onClick = onConfirm) { Text("确认这项安排") }
             else if (card.lifecycleStage == LifecycleStage.CONFIRMED) Button(onClick = onComplete) { Text("标记完成") }
             if (onEdit != null) OutlinedButton(onClick = onEdit) { Text("核对或修改线索", color = palette.accent) }
             if (card.lifecycleStage == LifecycleStage.PROPOSAL) TextButton(onClick = onDismiss) { Text("从首页移除", color = AuraColors.TextSecondary) }
+        }
+    }
+}
+
+@Composable
+private fun VenueRecommendations(query: ScheduleVenueQuery, results: ScheduleVenueResults?, selected: String?,
+                                 onRetry: (() -> Unit)?, onChoose: ((String) -> Unit)?, accent: Color) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(if (query.isHotel) "住宿推荐" else "用餐推荐", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text(query.requirements.joinToString(" · "), fontSize = 13.sp, color = AuraColors.TextSecondary)
+        if (results == null) {
+            Text(if (onRetry == null) "联网后可查看推荐" else "正在查询附近地点…",
+                color = AuraColors.TextSecondary, fontSize = 13.sp)
+        } else {
+            results.message?.let {
+                Text(it, color = AuraColors.TextSecondary, fontSize = 13.sp)
+                if (onRetry != null) TextButton(onClick = onRetry) { Text("重新查询") }
+            }
+            if (results.notice.isNotBlank()) {
+                Text(results.notice, color = AuraColors.TextSecondary, fontSize = 12.sp)
+            }
+            results.options.forEach { item ->
+                val picked = selected == item.id
+                val shape = RoundedCornerShape(16.dp)
+                Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, AuraColors.Hairline, shape).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(item.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    if (item.reasons.isNotEmpty()) Text(item.reasons.joinToString(" · "), color = accent, fontSize = 13.sp)
+                    if (item.address.isNotBlank()) Text(item.address, color = AuraColors.TextSecondary, fontSize = 12.sp)
+                    if (picked) Text("已设为地点", color = accent, fontSize = 13.sp)
+                    else if (onChoose != null) TextButton(onClick = { onChoose(item.id) }) { Text("设为地点") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScheduleOverview(details: ScheduleCardDetails, dateLabel: String, accent: Color) {
+    val background = accent.copy(alpha = .08f)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(background).padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Outlined.Schedule, null, tint = accent)
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(dateLabel, color = AuraColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            details.workTitle?.let { Text(it, color = AuraColors.TextSecondary, fontSize = 12.sp) }
+        }
+    }
+    val route = details.route
+    val place = details.place?.takeUnless { it in route }
+    if (route.isNotEmpty() || place != null || details.service != null) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, AuraColors.Hairline, RoundedCornerShape(16.dp))
+                .padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            if (route.size == 2) {
+                Text("路线", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Column {
+                    route.forEachIndexed { index, stop ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+                            Text(if (index == 0) "出发" else "抵达", color = AuraColors.TextSecondary, fontSize = 12.sp)
+                            Text(stop, color = AuraColors.TextPrimary, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        }
+                        if (index == 0) Spacer(Modifier.padding(start = 3.dp).width(2.dp).height(13.dp).background(accent.copy(alpha = .35f)))
+                    }
+                }
+            }
+            val singlePlace = place ?: route.singleOrNull()
+            if (singlePlace != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Place, null, tint = accent, modifier = Modifier.size(18.dp))
+                    Text(singlePlace, color = AuraColors.TextPrimary, fontSize = 15.sp)
+                }
+            }
+            details.service?.let { Text("班次  $it", color = AuraColors.TextSecondary, fontSize = 13.sp) }
+        }
+    }
+    if (details.preparations.isNotEmpty()) {
+        ScheduleList("准备事项", details.preparations, accent, checklist = true)
+    }
+    if (details.notes.isNotEmpty()) ScheduleList("备注", details.notes, accent)
+    if (details.following.isNotEmpty()) ScheduleList("安排在这些事项之前", details.following, accent)
+}
+
+@Composable
+private fun ScheduleList(title: String, items: List<String>, accent: Color, checklist: Boolean = false) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        for (item in items) {
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.Top) {
+                if (checklist) Icon(Icons.Outlined.Checklist, null, tint = accent, modifier = Modifier.size(17.dp))
+                else Box(Modifier.padding(top = 7.dp).size(5.dp).clip(CircleShape).background(accent))
+                Text(item, color = AuraColors.TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            }
         }
     }
 }

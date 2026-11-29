@@ -385,23 +385,36 @@ object AuraFlowEngine {
                         if (item.optString("status") == "completed") {
                             archived.add(ArchivedCard("work_${wid}_item_$key", timeStr, "", title, "来自云端事项「$workTitle」· 已完成归档。", wid, item.optString("at")))
                         } else {
-                            val cat = classifyCategory(title, work.optString("subagent_id"))
+                            val details = (ScheduleCardDetails.fromJson(item.optJSONObject("details")) ?: ScheduleCardDetails())
+                                .copy(workTitle = workTitle, following = item.optJSONArray("before")?.let { dependencies ->
+                                    (0 until dependencies.length()).mapNotNull { index ->
+                                        items.optJSONObject(dependencies.optString(index))?.optString("title")
+                                    }
+                                }.orEmpty())
+                            val cat = when (details.kind) {
+                                "departure", "arrival", "lodging" -> AuraCategory.TRAVEL
+                                "visit" -> AuraCategory.EXPLORE
+                                "dining" -> AuraCategory.DINING
+                                else -> classifyCategory(title, work.optString("subagent_id"))
+                            }
                             rawCards.add(
                                 sortMin to AuraCard(
                                     id = "work_${wid}_item_$key",
                                     scheduledAt = item.optString("at"),
+                                    endsAt = item.optString("ends_at").takeIf { it.isNotBlank() },
+                                    scheduleDetails = details,
                                     sourceWorkId = wid,
                                     category = cat,
                                     themeKey = cat.themeKey,
                                     lifecycleStage = LifecycleStage.CONFIRMED,
                                     time = timeStr,
                                     title = title,
-                                    subtitle = "云端事项「$workTitle」· v$version 已确认",
+                                    subtitle = details.caption,
                                     badge = "已确认",
                                     entities = listOf("云端日程", "v$version", timeStr),
                                     reminderStrip = ReminderStrip("已同步云端事项 v$version · 可在云端事项导出日历"),
                                     notes = listOf(NoteItem("云端事项：$workTitle", true), NoteItem("安排时间：$timeStr", false)),
-                                    detailBlocks = listOf("SUMMARY_CARD", "MEETING_CHECKLIST")
+                                    detailBlocks = listOf("SCHEDULE_OVERVIEW")
                                 )
                             )
                         }

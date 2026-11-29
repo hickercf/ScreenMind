@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from . import auraflow_contract as wire
+from screenmind.restaurant_search import TravelVenueRequest
 from .home_context import CITIES, city_view
 from .home_timing import shift_schedule
 from .home_sdui import HomeSduiAction, apply_home_action, build_home_sdui, load_user_state, save_user_state
@@ -280,6 +281,16 @@ def install(app, main, open_conn):
                      lat: float | None = Query(None, ge=-90, le=90), lng: float | None = Query(None, ge=-180, le=180), user=auth):
         async with session(request, user) as home:
             return home.detail(eventId, clientCapabilities)
+
+    @router.get("/events/{eventId}/recommendations")
+    async def event_recommendations(eventId: str, request: Request, user=auth):
+        async with session(request, user) as home:
+            home.require_live()
+            item = find(home.doc, eventId)
+            query = (item.get("scheduleDetails") or {}).get("recommendation")
+            if not query or item.get("lifecycleStage") != "CONFIRMED":
+                raise HTTPException(404, "此事项没有待查询的地点推荐")
+        return await request.app.state.home_context.recommendations(user["id"], TravelVenueRequest.model_validate(query))
 
     @router.post("/events/{eventId}/recalculate")
     async def recalculate(eventId: str, body: Entity, request: Request, user=auth):

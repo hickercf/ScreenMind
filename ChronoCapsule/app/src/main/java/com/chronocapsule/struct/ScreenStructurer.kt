@@ -245,12 +245,18 @@ object ScreenStructurer {
     private fun isWrappedLine(message: Message, previous: OcrLine, next: OcrLine, width: Float): Boolean {
         val height = maxOf(previous.box.height, next.box.height)
         val gap = next.box.top - previous.box.bottom
-        val leftDelta = kotlin.math.abs(next.box.left - message.left)
+        val leftOffset = next.box.left - message.left
+        val leftTolerance = maxOf(.018f * width, .5f * height)
         // A wrapped bubble uses one text margin even if its short last line crosses the screen midpoint.
-        return message.right - message.left >= width * .39f &&
-            gap >= -.12f * height && gap <= .9f * height &&
-            leftDelta <= maxOf(.018f * width, .5f * height) &&
-            next.box.right <= message.right + .65f * height
+        if (message.right - message.left < width * .39f ||
+            gap < -.12f * height || gap > .9f * height || leftOffset < -leftTolerance
+        ) return false
+        if (leftOffset <= leftTolerance && next.box.right <= message.right + .65f * height) return true
+
+        // Tightly stacked lines can have an inset when OCR skips line-leading punctuation.
+        // A word or time wrapped to the next line can also make that line wider.
+        return gap <= .36f * height && leftOffset <= 1.65f * height &&
+            next.box.right <= message.right + 1.8f * height
     }
 
     private fun isTimeLabel(text: String): Boolean {

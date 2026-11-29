@@ -1,9 +1,10 @@
 """Read-only restaurant POIs and walking estimates from the Amap Web API."""
 import asyncio
+from contextlib import nullcontext
 import re
 import unicodedata
 from decimal import Decimal, InvalidOperation
-from typing import Annotated
+from typing import Annotated, Literal
 
 import httpx
 from pydantic import Field, StringConstraints
@@ -36,6 +37,30 @@ class RestaurantChoice(StrictModel):
     walk_seconds: int | None = Field(default=None, ge=0)
     cost_yuan: float | None = Field(default=None, gt=0)
     rating: float | None = Field(default=None, gt=0, le=5)
+
+
+class TravelVenueRequest(StrictModel):
+    kind: Literal["restaurant", "hotel"]
+    city: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
+    near: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    max_walk_minutes: int | None = Field(default=None, ge=1, le=60)
+    budget_yuan: int | None = Field(default=None, ge=1, le=100000)
+    prefer_mild: bool = False
+    late_check_in: bool = False
+
+
+def venue_requirements(query):
+    result = [f"{query.city} · {query.near}附近"]
+    if query.max_walk_minutes is not None:
+        result.append(f"步行 {query.max_walk_minutes} 分钟以内")
+    if query.budget_yuan is not None:
+        unit = "每晚" if query.kind == "hotel" else "人均"
+        result.append(f"{unit} {query.budget_yuan} 元以内")
+    if query.kind == "restaurant" and query.prefer_mild:
+        result.append("口味清淡")
+    if query.kind == "hotel" and query.late_check_in:
+        result.append("需要晚到入住")
+    return result
 
 
 SEARCH_TOOL = {"type": "function", "function": {
@@ -126,7 +151,7 @@ class AmapRestaurantSearch:
     async def _request(self, client, path, **params):
         try:
             async with asyncio.timeout(5):
-                response = await client.get(path, params={"key": self.key, **params})
+                response = await client.get(BASE_URL + path, params={"key": self.key, **params})
                 response.raise_for_status()
                 data = response.json()
             if isinstance(data, dict) and str(data.get("status")) == "1":
@@ -171,10 +196,10 @@ class AmapRestaurantSearch:
             pass
         return None
 
-    async def search(self, query):
+    async def search(self, query, *, client=None):
         if query.max_walk_minutes is not None and not query.near:
             raise RestaurantSearchError("想从哪个地址或地标出发？我需要用它来估算步行时间。")
-        async with httpx.AsyncClient(base_url=BASE_URL, transport=self.transport, trust_env=False) as client:
+        async with (nullcontext(client) if client is not None else httpx.AsyncClient(transport=self.transport, trust_env=False)) as client:
             origin = await self._origin(client, query) if query.near else None
             params = dict(region=query.city, city_limit="true", types="050000", page_size=25, show_fields="business")
             if query.keyword:
@@ -213,14 +238,43 @@ class AmapRestaurantSearch:
                 candidates.setdefault(ident, (restaurant, coordinates(item.get("location"))))
             choices = [item for item, _ in candidates.values()]
             if origin:
-                choices = []
-                pool = list(candidates.values())[:12]
-                for start in range(0, len(pool), 3):
-                    batch = [(item, location) for item, location in pool[start:start + 3] if location]
-                    routes = await asyncio.gather(*(self._walk(client, origin, location) for _, location in batch))
-                    for (item, _), seconds in zip(batch, routes):
-                        if query.max_walk_minutes is None or (seconds is not None and seconds <= query.max_walk_minutes * 60):
-                            choices.append(item.model_copy(update={"walk_seconds": seconds}))
+                choices = await self._walk_choices(client, origin, candidates.values(), query.max_walk_minutes)
         return sorted(choices, key=lambda item: (query.prefer_mild and not _MILD_CATEGORY.search(f"{item.category} {item.name}"),
                                                 item.walk_seconds if item.walk_seconds is not None else float("inf"),
                                                 -(item.rating or 0)))[:MAX_CHOICES]
+
+    async def _walk_choices(self, client, origin, candidates, max_walk_minutes):
+        choices = []
+        pool = list(candidates)[:12]
+        for start in range(0, len(pool), 3):
+            batch = [(item, location) for item, location in pool[start:start + 3] if location]
+            routes = await asyncio.gather(*(self._walk(client, origin, location) for _, location in batch))
+            for (item, _), seconds in zip(batch, routes):
+                if max_walk_minutes is None or (seconds is not None and seconds <= max_walk_minutes * 60):
+                    choices.append(item.model_copy(update={"walk_seconds": seconds}))
+        return choices
+
+    async def lodging(self, query, *, client):
+        origin = await self._origin(client, query)
+        radius = min(6000, 120 * query.max_walk_minutes) if query.max_walk_minutes else 1500
+        rows = self._rows(await self._request(client, "/v5/place/around", region=query.city, city_limit="true",
+            types="100000", location=origin, radius=radius, sortrule="distance", page_size=25, show_fields="business"), "pois")
+        candidates = {}
+        for row in rows:
+            ident, name = row.get("id"), clean(row.get("name"), 100)
+            address = clean(row.get("address"), 120)
+            if not isinstance(ident, str) or not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,100}", ident) or not name:
+                continue
+            if not clean(row.get("typecode"), 6).startswith("10") or not address:
+                continue
+            business = row.get("business")
+            business = business if isinstance(business, dict) else {}
+            category = clean(row.get("type"), 100).split(";")[-1][:60]
+            # Amap's business.cost is not a nightly rate for the chosen dates.
+            item = RestaurantChoice(id=ident, name=name, address=address, category=category,
+                                    rating=positive_number(business.get("rating"), 5))
+            candidates.setdefault(ident, (item, coordinates(row.get("location"))))
+        choices = await self._walk_choices(client, origin, candidates.values(), query.max_walk_minutes)
+        return sorted(choices, key=lambda item: (
+            item.walk_seconds if item.walk_seconds is not None else float("inf"), -(item.rating or 0)
+        ))[:MAX_CHOICES]

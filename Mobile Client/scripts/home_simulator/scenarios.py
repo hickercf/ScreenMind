@@ -1,5 +1,7 @@
 """Synthetic input scripts for the mobile gateway. Inputs are built once per run and replayed verbatim."""
 from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
 from uuid import uuid4
 
 EVENTS = "/v1/events"
@@ -40,6 +42,7 @@ CATALOG = {
     "feedback": ("线索生成", "误判与负反馈", "识别聊天提案，移除卡片并保留源线索。"),
     "filtered": ("线索生成", "定位与普通笔记", "核对已接收但未生成日程卡的输入。"),
     "agent": ("线索生成", "云端日程确认", "已同步的线索进入日程 Agent，确认候选后生成正式事项。"),
+    "rich_trip": ("线索生成", "三日旅行详情", "确认多日行程后，展开卡片查看跨夜时间、路线、地点和准备事项。"),
     "overview": ("卡片生命周期", "全场景时间轴", "查看每张卡、归档晨会、返程与连接线。"),
     "contract": ("卡片生命周期", "1.2 详情与回写", "调整预算、确认同一方案两次，再检查清单进度的幂等回写。"),
     "home_contract": ("卡片生命周期", "1.2 首页交互", "顺延、关闭提醒、移除提案、切换放空、换路线并采纳。"),
@@ -105,16 +108,22 @@ def steps_for(case):
     if case == "filtered":
         return [LIVE, clue("收到定位", "定位采样没有安排意图，保存为线索。", "位置 31.23,121.47", "location", "location"),
                 clue("收到普通笔记", "没有分类、时刻或待办词的普通笔记不生成日程卡。", "这本书的封面很好看", "manual", "note")]
-    if case == "agent":
+    if case in {"agent", "rich_trip"}:
         # Schedule input has the same text format used by the existing deterministic Agent provider.
-        import json
-        stamp = (now + timedelta(hours=1)).isoformat()
-        ev = clue("同步已授权线索", "把带明确时间的日程变更作为测试线索，同步后才可提交给 Agent。",
-                  json.dumps({"schedule_changes": [{"id": "review", "title": "联调方案评审", "at": stamp}]}, ensure_ascii=False), "manual", "schedule")
+        if case == "rich_trip":
+            items = json.loads((Path(__file__).with_name("fixtures") / "travel-rich-schedule.json").read_text(encoding="utf-8"))
+            title = "沪杭苏三日游"
+            ev = clue("同步三日行程", "使用固定的六项行程复现跨夜区间、路线与准备事项。",
+                      json.dumps({"schedule_changes": items}, ensure_ascii=False))
+        else:
+            title = "首页推演 · 方案评审"
+            stamp = (now + timedelta(hours=1)).isoformat()
+            ev = clue("同步已授权线索", "把带明确时间的日程变更作为测试线索，同步后才可提交给 Agent。",
+                      json.dumps({"schedule_changes": [{"id": "review", "title": "联调方案评审", "at": stamp}]}, ensure_ascii=False), "manual", "schedule")
         return [LIVE, ev, step("创建云端事项", "以 schedule 插件创建独立事项。", "/v1/agent/works",
-                               {"event_id": str(uuid4()), "title": "首页推演 · 方案评审", "subagent_id": "schedule"}),
+                               {"event_id": str(uuid4()), "title": title, "subagent_id": "schedule"}),
                 step("提交日程任务", "绑定已同步线索版本，等待 mock Agent 生成 waiting_input 候选。", "/v1/agent/tasks",
-                     {"request_id": str(uuid4()), "work_id": "$work", "instruction": "整理评审日程", "events": [{"event_id": ev["body"]["event_id"], "revision": 1}]}),
+                     {"request_id": str(uuid4()), "work_id": "$work", "instruction": "整理" + title + "的日程", "events": [{"event_id": ev["body"]["event_id"], "revision": 1}]}),
                 step("确认候选方案", "提交候选的实际版本和 proposal_id，等待正式事项版本递增。",
                      "/v1/agent/tasks/$task/responses", {"event_id": str(uuid4()), "kind": "accept_state", "expected_revision": "$revision",
                                                          "output_version": "$version", "proposal_id": "$proposal"})]

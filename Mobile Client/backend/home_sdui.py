@@ -605,12 +605,16 @@ def _collect_agent_cards(agent_hub, user_id: str):
                 title = item.get("title") or work["title"]
                 at_iso = item.get("at")
                 time_str, sort_min = extract_time_minutes(title, at_iso, default_minutes=15 * 60)
+                details = {**item.get("details", {}), "workTitle": work["title"],
+                           "following": [items[following]["title"] for following in item.get("before", []) if following in items]}
                 if item.get("status") == "completed":
                     archived_cards.append({
                         "id": f"work_{wid}_item_{key}",
                         "sourceWorkId": wid,
                         "time": time_str,
                         "scheduledAt": at_iso,
+                        "endsAt": item.get("ends_at"),
+                        "scheduleDetails": details,
                         "endTime": "",
                         "title": title,
                         "lifecycleStage": "ARCHIVED",
@@ -618,20 +622,33 @@ def _collect_agent_cards(agent_hub, user_id: str):
                     })
                 else:
                     cat, theme_key = classify_category(title, subagent_id)
+                    if details.get("kind") in {"departure", "arrival"}:
+                        cat, theme_key = "TRAVEL", "travel"
+                    elif details.get("kind") == "visit":
+                        cat, theme_key = "EXPLORE", "explore"
+                    elif details.get("kind") == "dining":
+                        cat, theme_key = "DINING", "dining"
+                    elif details.get("kind") == "lodging":
+                        cat, theme_key = "TRAVEL", "travel"
+                    route = " → ".join(filter(None, (details.get("origin"), details.get("destination"))))
+                    query = details.get("recommendation") or {}
+                    subtitle = " · ".join(filter(None, (route or details.get("place") or query.get("near"), details.get("service"))))
                     active_cards.append({
                         "id": f"work_{wid}_item_{key}",
                         "sourceWorkId": wid,
                         "scheduledAt": at_iso,
+                        "endsAt": item.get("ends_at"),
+                        "scheduleDetails": details,
                         "category": cat,
                         "themeKey": theme_key,
                         "lifecycleStage": "CONFIRMED",
                         "time": time_str,
                         "_sortMin": sort_min,
                         "title": title,
-                        "subtitle": f"云端事项「{work['title']}」· v{version} 已确认",
+                        "subtitle": subtitle or work["title"],
                         "badge": "已确认",
                         "entities": ["云端日程", f"v{version}", time_str],
-                        "detailBlocks": ["SUMMARY_CARD", "MEETING_CHECKLIST"],
+                        "detailBlocks": ["SCHEDULE_OVERVIEW"],
                         "notes": [
                             {"text": f"云端事项：{work['title']}", "done": True},
                             {"text": f"安排时间：{at_iso or time_str}", "done": False},

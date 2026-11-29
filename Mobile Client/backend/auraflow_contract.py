@@ -37,8 +37,9 @@ def card_view(card, day, now):
     badge = {"type": "CTA_PILL" if proposal else "STATUS_TEXT", "text": card.get("badge", "已结束")}
     if not proposal and category == "SHOPPING" and items:
         badge.update(type="PROGRESS_RING", current=sum(i["checked"] for i in items), total=len(items))
-    elif stage == "CONFIRMED" and category == "TRAVEL" and stamp:
-        badge.update(type="COUNTDOWN_TAG", targetIso=stamp.isoformat(), prefix="出发")
+    elif stage == "CONFIRMED" and category == "TRAVEL" and stamp and (card.get("scheduleDetails") or {}).get("kind") != "lodging":
+        kind = (card.get("scheduleDetails") or {}).get("kind")
+        badge.update(type="COUNTDOWN_TAG", targetIso=stamp.isoformat(), prefix="抵达" if kind == "arrival" else "出发")
     elif category == "EXPLORE" and card.get("exploreMeta"):
         badge.update(type="DISTANCE_TAG", text=card["exploreMeta"]["duration"], icon="WALK")
     reminder = card.get("reminderStrip") or {}
@@ -48,12 +49,15 @@ def card_view(card, day, now):
     route = {"screen": "EVENT_DETAIL", "eventId": eid, "themeToken": theme, "previewTitle": card["title"],
              "previewTime": card.get("time", ""), "sharedTransitionKey": "card_container_" + eid,
              "initialMode": "ARCHIVE_READONLY" if stage == "ARCHIVED" else "PROPOSAL_DECISION" if proposal else "CONFIRMED_HOLO"}
-    return {"eventId": eid, "tripGroupId": card.get("tripGroupId"), "timeDisplay": card.get("time", ""),
+    view = {"eventId": eid, "tripGroupId": card.get("tripGroupId"), "timeDisplay": card.get("time", ""),
             "category": category, "lifecycleStage": stage, "themeToken": theme, "title": card["title"],
             "subtitle": card.get("subtitle", card.get("summary", "")), "rightBadge": badge,
             "isDismissible": proposal, "sourceHint": card.get("subtitle") if proposal and card.get("sourceEventId") else None,
             "prepReminder": prep, "detailRoute": route, "connectorToNext": None,
             "timing": timing(card, day), "source": source_view(card)}
+    if schedule := card.get("scheduleDetails"):
+        view["scheduleDetails"] = schedule
+    return view
 
 
 def explore_view(doc, index):
@@ -247,7 +251,9 @@ def detail(card, doc, edits=None, capabilities="NATIVE_V1"):
             "heroLeft": {"primary": p.get("depHub") or p.get("name") or card["title"]}, "heroRight": {"primary": p.get("arrHub") or p.get("room") or ""},
             "metaGrid": [{"label": k, "value": p[v]} for k,v in [("班次","carrier"),("座位","seat"),("登机口","gate"),("门店","address")] if v in p],
             "barcode": {"format": "QR_CODE", "payload": "DEMO:"+card["id"], "hintText": "模拟凭证"}})
-    if checklist(card):
+    if schedule := card.get("scheduleDetails"):
+        add("SCHEDULE_OVERVIEW", {**schedule, "timing": timing(card, event_day(card, home_now(doc).date()))})
+    elif checklist(card):
         add("INTERACTIVE_CHECKLIST", {"syncTarget": "HOME_PROGRESS_RING", "title": "事项清单", "items": checklist(card), "readOnly": stage == "ARCHIVED"})
     add("SUMMARY_KV_CARD", {"title": card["title"], "summary": base["subtitle"], "entries": [{"label": "状态", "value": base["badgeText"]}]})
     if capabilities != "NATIVE_V1":

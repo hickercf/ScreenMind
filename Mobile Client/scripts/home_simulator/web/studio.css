@@ -12,3 +12,12 @@ header a.quiet{display:inline-block;text-decoration:none}
 .qa-gallery figcaption{margin-top:6px}
 #acceptance-checks:empty{display:none}
 #acceptance-status{color:var(--mint)}
+
+.schedule-preview{margin:12px 0;padding:15px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.schedule-preview h3{margin:0 0 10px;color:var(--mint);font-size:14px;font-variant-numeric:tabular-nums}
+.schedule-preview h4{margin:12px 0 3px;font-size:12px;color:var(--muted)}
+.schedule-preview ul{margin:4px 0 0;padding-left:18px;font-size:13px;line-height:1.65}
+.schedule-route{display:grid;grid-template-columns:1fr 1fr;gap:12px;border-top:1px solid var(--line);padding-top:10px}
+.schedule-route div{display:grid;gap:4px;overflow-wrap:anywhere}
+.schedule-route span{color:var(--muted);font-size:11px}
+.schedule-route strong{font-size:15px}

@@ -7,6 +7,7 @@ from time import monotonic
 
 import httpx
 
+from screenmind.restaurant_search import AmapRestaurantSearch, RestaurantQuery, RestaurantSearchError, venue_requirements
 from .home_timing import ZONE, event_bounds, event_day
 
 CITIES = {
@@ -90,6 +91,44 @@ class HomeContext:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def recommendations(self, owner, query):
+        async def fetch():
+            search = AmapRestaurantSearch(self.api_key)
+            try:
+                async with asyncio.timeout(20), self.capacity:
+                    if query.kind == "hotel":
+                        choices = await search.lodging(query, client=self.client)
+                    else:
+                        restaurant = RestaurantQuery(city=query.city, near=query.near, max_walk_minutes=query.max_walk_minutes,
+                            max_cost_yuan=query.budget_yuan, prefer_mild=query.prefer_mild)
+                        choices = await search.search(restaurant, client=self.client)
+            except RestaurantSearchError as exc:
+                text = str(exc).replace("集合点", "指定地标")
+                if query.kind == "hotel" and "查询餐厅" in text:
+                    text = "高德地图暂时无法查询住宿，请稍后重试。"
+                return {"status": "unavailable", "message": text}
+            except TimeoutError:
+                return {"status": "unavailable", "message": "地点查询超时，请稍后重试。"}
+            options = []
+            for item in choices:
+                reasons = []
+                if item.walk_seconds is not None:
+                    reasons.append(f"从{query.near}步行约 {ceil(item.walk_seconds / 60)} 分钟"
+                                   if item.walk_seconds else f"就在{query.near}旁")
+                if item.cost_yuan is not None:
+                    reasons.append(f"高德参考人均 {item.cost_yuan:g} 元")
+                if item.category:
+                    reasons.append(item.category)
+                options.append({"placeId": item.id, "name": item.name, "address": item.address, "reasons": reasons})
+            return {"status": "available", "options": options} if options else {
+                "status": "empty", "message": "这次没有查到可核实的候选，请试着调整地标、步行范围或预算。"}
+
+        reply = await self.load(("travel-venues", owner, query.model_dump_json()), 300, fetch) if self.enabled else {
+            "status": "unavailable", "message": "地点查询暂不可用。"}
+        notice = ("请核对所选日期的房价、房态和最晚入住时间。" if query.kind == "hotel"
+                  else "请向门店核实口味、实时等位和订位情况。")
+        return {**reply, "source": "高德地图", "requirements": venue_requirements(query), "notice": notice}
 
     async def refresh_weather(self, code):
         async def fetch():

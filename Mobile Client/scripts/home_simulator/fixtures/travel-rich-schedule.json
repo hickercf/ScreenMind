@@ -1,0 +1,53 @@
+[
+  {
+    "id": "to-hangzhou",
+    "title": "上海虹桥乘车去杭州",
+    "at": "2026-12-01T19:40:00+08:00",
+    "ends_at": "2026-12-01T20:35:00+08:00",
+    "before": ["hangzhou-meeting"],
+    "details": {
+      "kind": "departure",
+      "origin": "上海虹桥",
+      "destination": "杭州东站",
+      "service": "G7521",
+      "preparations": ["带身份证"]
+    }
+  },
+  {
+    "id": "hangzhou-meeting",
+    "title": "杭州东站会合",
+    "at": "2026-12-01T20:45:00+08:00",
+    "details": {"kind": "meeting", "place": "杭州东站东广场"}
+  },
+  {
+    "id": "west-lake",
+    "title": "西湖集合",
+    "at": "2026-12-02T10:30:00+08:00",
+    "details": {"kind": "meeting", "place": "西湖湖滨", "preparations": ["查天气", "带雨伞"]}
+  },
+  {
+    "id": "to-suzhou",
+    "title": "深夜乘车去苏州",
+    "at": "2026-12-02T23:10:00+08:00",
+    "ends_at": "2026-12-03T00:50:00+08:00",
+    "details": {"kind": "departure", "origin": "杭州东站", "destination": "苏州站"}
+  },
+  {
+    "id": "suzhou-meeting",
+    "title": "苏州站会合",
+    "at": "2026-12-03T00:55:00+08:00",
+    "details": {"kind": "meeting", "place": "苏州站南广场"}
+  },
+  {
+    "id": "suzhou-museum",
+    "title": "参观苏州博物馆",
+    "at": "2026-12-03T09:30:00+08:00",
+    "ends_at": "2026-12-03T11:30:00+08:00",
+    "details": {
+      "kind": "visit",
+      "place": "苏州博物馆本馆",
+      "preparations": ["带预约凭证"],
+      "notes": ["从东北街入口入馆"]
+    }
+  }
+]

@@ -52,10 +52,46 @@ function inputFor(card) {
 function jsonSection(parent, label, data) {
   const block = el("details"); block.append(el("summary", label), el("pre", fmt(data))); parent.append(block);
 }
+const scheduleClock = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+function scheduleTime(stamp) {
+  return stamp ? scheduleClock.format(new Date(stamp)) : "";
+}
+function schedulePreview(data) {
+  const box = el("section", undefined, "schedule-preview");
+  const start = scheduleTime(data.timing?.startAt);
+  const end = scheduleTime(data.timing?.endAt);
+  box.append(el("h3", [start, end].filter(Boolean).join(" – ")));
+  if (data.origin && data.destination) {
+    const route = el("div", undefined, "schedule-route");
+    for (const [label, stop] of [["出发", data.origin], ["抵达", data.destination]]) {
+      const point = el("div");
+      point.append(el("span", label), el("strong", stop));
+      route.append(point);
+    }
+    box.append(route);
+    if (data.place && data.place !== data.origin && data.place !== data.destination) {
+      box.append(el("p", "地点 " + data.place));
+    }
+  } else if (data.place || data.origin || data.destination) {
+    box.append(el("strong", data.place || data.origin || data.destination));
+  }
+  if (data.service) box.append(el("p", "班次 " + data.service));
+  for (const [label, items] of [["准备事项", data.preparations], ["备注", data.notes], ["安排在这些事项之前", data.following]]) {
+    if (!items?.length) continue;
+    const list = el("ul");
+    list.append(...items.map(item => el("li", item)));
+    box.append(el("h4", label), list);
+  }
+  return box;
+}
 function cardRow(card, doc, change, detail) {
   const row = el("details", undefined, "row");
-  const parts = [change?.kind, card.time, card.title].filter(Boolean);
+  const parts = [change?.kind, card.scheduleDetails ? scheduleTime(card.scheduledAt) : card.time, card.title].filter(Boolean);
   row.append(el("summary", parts.join(" · ")));
+  const schedule = detail?.detailBlocks.find(block => block.blockType === "SCHEDULE_OVERVIEW");
+  if (schedule) row.append(schedulePreview(schedule.data));
   const input = inputFor(card);
   const origin = input ? ({calendar:"系统日历",screenshot_ocr:"截图 OCR",manual:"手动线索", location:"定位"}[input.source_kind])
     : card.sourceTaskId ? "云端任务候选" : card.sourceWorkId ? "云端事项" : doc.showcaseMode ? "场景模板或交互生成" : "已同步线索";
@@ -101,8 +137,14 @@ function render() {
   document.querySelectorAll("[data-wire]").forEach(b=>b.classList.toggle("active", b.dataset.wire===wireTab));
   document.querySelectorAll("[data-cards]").forEach(b=>b.classList.toggle("active", b.dataset.cards===cardTab));
   const cards = allCards(doc);
+  const changes = [...frame.changes];
+  if (run.case === "rich_trip") {
+    const sortTime = card => Date.parse(card.scheduledAt) || Number.MAX_SAFE_INTEGER;
+    cards.sort((a, b) => sortTime(a) - sortTime(b));
+    changes.sort((a, b) => sortTime(a.after || a.before) - sortTime(b.after || b.before));
+  }
   byId("total").textContent = frame.changes.length + " 变化 / " + cards.length + " 事件";
-  const rows = cardTab === "all" ? cards.map(c=>cardRow(c,doc,null,frame.details[c.id])) : frame.changes.map(c=>cardRow(c.after || c.before,doc,c,frame.details[c.id]));
+  const rows = cardTab === "all" ? cards.map(c=>cardRow(c,doc,null,frame.details[c.id])) : changes.map(c=>cardRow(c.after || c.before,doc,c,frame.details[c.id]));
   byId("cards").replaceChildren(...(rows.length ? rows : [el("p",cardTab==="all" ? "当前没有事件卡片。" : "本步没有增加、修改或移除事件卡片。首页模式与环境字段可在「首页下发」中查看。","caption")]));
 }
 byId("wiretabs").onclick=e=>{if(e.target.dataset.wire){wireTab=e.target.dataset.wire;render();}};

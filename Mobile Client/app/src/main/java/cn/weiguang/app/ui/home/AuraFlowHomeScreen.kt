@@ -123,6 +123,24 @@ fun AuraFlowHomeScreen(
         catch (error: kotlinx.coroutines.CancellationException) { throw error }
         catch (_: Exception) { detailWire = null }
     }
+    val venueQuery = activeDetailCard?.takeIf { it.lifecycleStage == LifecycleStage.CONFIRMED && !sdui.showcaseMode }
+        ?.scheduleDetails?.recommendation
+    val recommendationAccount = session?.takeUnless { it.endpoint == "offline" }?.accountKey
+    var venueResults by remember(recommendationAccount, activeDetailId, venueQuery) { mutableStateOf<ScheduleVenueResults?>(null) }
+    var venueAttempt by remember(activeDetailId) { mutableIntStateOf(0) }
+    LaunchedEffect(recommendationAccount, activeDetailId, venueQuery, venueAttempt) {
+        val account = recommendationAccount ?: return@LaunchedEffect
+        val id = activeDetailId ?: return@LaunchedEffect
+        if (venueQuery == null) return@LaunchedEffect
+        venueResults = null
+        try {
+            venueResults = ScheduleVenueResults.fromJson(model.repository.homeRecommendations(account, id))
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            venueResults = ScheduleVenueResults(emptyList(), "", "暂时无法获取推荐，请稍后重试。")
+        }
+    }
     val effectiveThemeKey = activeDetailCard?.themeKey ?: model.homePillTheme ?: if (sdui.showcaseMode) sdui.activeTheme else agenda.today.firstOrNull()?.card?.themeKey ?: "explore"
     val palette = auraPalette(effectiveThemeKey)
 
@@ -326,6 +344,11 @@ fun AuraFlowHomeScreen(
             onComplete = { model.homeCompleteCard(card.id); activeDetailId = null },
             onDismiss = { model.homeDismissMisjudgment(card.id); activeDetailId = null },
             place = localContext?.places?.get(card.id),
+            venueResults = venueResults,
+            onVenueRetry = recommendationAccount?.takeIf { venueQuery != null }?.let { { venueAttempt++ } },
+            onChooseVenue = recommendationAccount?.takeIf { venueQuery != null && !model.busy }?.let {
+                { placeId -> model.homeSetPlace(card.id, placeId) }
+            },
             onPlace = localContext?.takeIf { card.lifecycleStage != LifecycleStage.ARCHIVED }?.let {
                 { activeDetailId = null; placeEventId = card.id }
             })
@@ -380,7 +403,8 @@ fun AuraFlowHomeScreen(
     val account = session?.accountKey
     if (localContext != null && placeCard != null && account != null) {
         HomePlaceDialog(localContext.cities, homeCity, localContext.places[placeCard.id],
-            suggested = placeCard.sourceFacts().firstOrNull { it.first == "地点" }?.second.orEmpty(),
+            suggested = placeCard.scheduleDetails?.place ?:
+                placeCard.sourceFacts().firstOrNull { it.first == "地点" }?.second.orEmpty(),
             search = { city, query ->
                 HomePlaceResults.fromJson(model.repository.searchHomePlaces(account, city.code, query))
             },
@@ -768,6 +792,15 @@ internal fun TimelineCardNode(
                     Text(card.title, color = AuraColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(2.dp))
                     Text(card.subtitle, color = AuraColors.TextSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val preparationCount = card.scheduleDetails?.preparations?.size ?: 0
+                    if (preparationCount > 0) {
+                        Text("$preparationCount 项准备", color = palette.accent, fontSize = 11.sp,
+                            modifier = Modifier.padding(top = 4.dp))
+                    }
+                    card.scheduleDetails?.recommendation?.let { query ->
+                        Text(if (query.isHotel) "查看住宿推荐" else "查看用餐推荐", color = palette.accent,
+                            fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
                 }
 
                 Spacer(Modifier.width(8.dp))

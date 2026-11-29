@@ -351,6 +351,79 @@ data class ArchivedCard(
     }
 }
 
+data class ScheduleVenueQuery(
+    val kind: String, val city: String, val near: String, val maxWalk: Int?, val budget: Int?,
+    val mild: Boolean, val lateCheckIn: Boolean
+) {
+    val isHotel get() = kind == "hotel"
+    val requirements: List<String> get() = buildList {
+        add("$city · ${near}附近")
+        maxWalk?.let { add("步行 $it 分钟以内") }
+        budget?.let { add(if (isHotel) "每晚 $it 元以内" else "人均 $it 元以内") }
+        if (isHotel && lateCheckIn) add("需要晚到入住")
+        if (!isHotel && mild) add("口味清淡")
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject?): ScheduleVenueQuery? {
+            val kind = obj?.optionalText("kind") ?: return null
+            if (kind !in setOf("restaurant", "hotel")) return null
+            val city = obj.optionalText("city") ?: return null
+            val near = obj.optionalText("near") ?: return null
+            return ScheduleVenueQuery(kind, city, near, obj.optInt("max_walk_minutes").takeIf { it > 0 },
+                obj.optInt("budget_yuan").takeIf { it > 0 }, obj.optBoolean("prefer_mild"), obj.optBoolean("late_check_in"))
+        }
+    }
+}
+
+data class ScheduleVenueOption(val id: String, val name: String, val address: String, val reasons: List<String>)
+
+data class ScheduleVenueResults(val options: List<ScheduleVenueOption>, val notice: String, val message: String?) {
+    companion object {
+        fun fromJson(obj: JSONObject): ScheduleVenueResults {
+            val options = obj.optJSONArray("options").toList {
+                ScheduleVenueOption(it.optString("placeId"), it.optString("name"), it.optString("address"),
+                    it.optJSONArray("reasons").toStringList())
+            }.filter { it.id.isNotBlank() && it.name.isNotBlank() }
+            return ScheduleVenueResults(options, obj.optString("notice"), obj.optionalText("message"))
+        }
+    }
+}
+
+data class ScheduleCardDetails(
+    val workTitle: String? = null,
+    val kind: String? = null,
+    val place: String? = null,
+    val origin: String? = null,
+    val destination: String? = null,
+    val service: String? = null,
+    val preparations: List<String> = emptyList(),
+    val notes: List<String> = emptyList(),
+    val following: List<String> = emptyList(),
+    val recommendation: ScheduleVenueQuery? = null
+) {
+    val route: List<String> get() = listOfNotNull(origin, destination)
+    val caption: String get() = listOfNotNull(route.takeIf { it.isNotEmpty() }?.joinToString(" → ") ?: place ?: recommendation?.near, service)
+        .joinToString(" · ").ifBlank { workTitle.orEmpty() }
+
+    companion object {
+        fun fromJson(obj: JSONObject?): ScheduleCardDetails? = obj?.let {
+            ScheduleCardDetails(
+                workTitle = it.optionalText("workTitle"),
+                kind = it.optionalText("kind"),
+                place = it.optionalText("place"),
+                origin = it.optionalText("origin"),
+                destination = it.optionalText("destination"),
+                service = it.optionalText("service"),
+                preparations = it.optJSONArray("preparations").toStringList(),
+                notes = it.optJSONArray("notes").toStringList(),
+                following = it.optJSONArray("following").toStringList(),
+                recommendation = ScheduleVenueQuery.fromJson(it.optJSONObject("recommendation"))
+            )
+        }
+    }
+}
+
 data class AuraCard(
     val id: String,
     val category: AuraCategory,
@@ -382,7 +455,8 @@ data class AuraCard(
     val exploreMeta: ExploreMeta? = null,
     val detailBlocks: List<String> = emptyList(),
     val endsAt: String? = null,
-    val allDay: Boolean = false
+    val allDay: Boolean = false,
+    val scheduleDetails: ScheduleCardDetails? = null
 ) {
     fun toSummaryJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -431,7 +505,8 @@ data class AuraCard(
                 exploreMeta = ExploreMeta.fromJson(obj.optJSONObject("exploreMeta")),
                 detailBlocks = obj.optJSONArray("detailBlocks").toStringList(),
                 endsAt = timing?.optionalText("endAt") ?: obj.optionalText("endsAt"),
-                allDay = timing?.optBoolean("allDay") ?: obj.optBoolean("allDay")
+                allDay = timing?.optBoolean("allDay") ?: obj.optBoolean("allDay"),
+                scheduleDetails = ScheduleCardDetails.fromJson(obj.optJSONObject("scheduleDetails"))
             )
         }
     }

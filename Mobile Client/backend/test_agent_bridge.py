@@ -381,6 +381,53 @@ class AgentBridgeTests(unittest.TestCase):
         self.assertEqual(self.req("POST", "events", first).status_code, 200)
         self.assertIn("evt_" + first["event_id"], home())
 
+    def test_schedule_timeline_exposes_grounded_details_and_keeps_them_on_reschedule(self):
+        work = self.work("schedule")
+        card_id = f"work_{work['id']}_item_train"
+
+        def submit(change, stamp):
+            text = json.dumps({"schedule_changes": [{"id": "train", **change}]}, ensure_ascii=False)
+            event = self.upload(text, captured_at=stamp, payload={"text": text, "screen": {
+                "event_id": str(uuid4()), "session_id": "trip", "app_package": "cn.screenmind.qachat",
+                "app_name": "合成聊天", "page_title": "旅行", "captured_at": stamp,
+                "blocks": [{"id": "chat", "kind": "chat", "text": text, "message_at": stamp}],
+            }})
+            task, _ = self.start(work, [event])
+            return self.wait(task["id"])
+
+        def accept(task):
+            reply = self.response(task, "accept_state", proposal_id=task["interaction"]["proposal_id"])
+            self.assertEqual(self.req("POST", f"agent/tasks/{task['id']}/responses", reply).status_code, 202)
+
+        headers = {"Authorization": "Bearer " + self.a["access_token"]}
+
+        def timeline(date):
+            response = self.client.get("/api/v1/home/timeline", headers=headers, params={"date": date})
+            self.assertEqual(response.status_code, 200, response.text)
+            body = response.json()
+            return [card for card in [body["nowFocusCard"], *body["timelineEvents"]] if card]
+
+        first = submit({"title": "夜间列车", "at": "2026-12-02T23:10:00+08:00",
+                        "ends_at": "2026-12-03T00:50:00+08:00", "details": {
+                            "kind": "departure", "origin": "杭州东站", "destination": "苏州站",
+                            "service": "G1234", "preparations": ["带身份证"],
+                        }}, "2026-11-29T09:00:00+08:00")
+        self.assertNotIn(card_id, {card["eventId"] for card in timeline("2026-12-02")})
+        accept(first)
+        for day in ("2026-12-02", "2026-12-03"):
+            card = next(card for card in timeline(day) if card["eventId"] == card_id)
+            self.assertEqual(card["category"], "TRAVEL")
+            self.assertEqual(card["timing"]["durationMinutes"], 100)
+        new = submit({"at": "2026-12-02T23:20:00+08:00"}, "2026-11-29T10:00:00+08:00")
+        accept(new)
+        detail = self.client.get(f"/api/v1/events/{card_id}/detail", headers=headers).json()
+        overview = next(block["data"] for block in detail["detailBlocks"] if block["blockType"] == "SCHEDULE_OVERVIEW")
+        self.assertEqual((overview["origin"], overview["destination"], overview["service"]), ("杭州东站", "苏州站", "G1234"))
+        self.assertEqual(overview["preparations"], ["带身份证"])
+        self.assertEqual(overview["timing"]["startAt"], "2026-12-02T23:20:00+08:00")
+        self.assertEqual(overview["timing"]["endAt"], "2026-12-03T00:50:00+08:00")
+        self.assertEqual(overview["timing"]["durationMinutes"], 90)
+
     def test_delete_persists_and_invalidates_after_restart(self):
         w, event, task = self.schedule()
         self.client.__exit__(None, None, None)
