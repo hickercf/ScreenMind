@@ -35,27 +35,27 @@
     "id": "party",
     "title": "高德聚餐推荐",
     "description": "同一张微信聊天从 OCR 到选店、选时间、确认并同步首页。",
-    "note": "本轮真实高德返回三家门店。首条任务经测试网关提交，后续选店、选时间及确认都在 App 操作。OCR 有错字，首页仍有一条原始待确认卡。",
+    "note": "使用同一张原图，OCR 保留七条聊天及发言归属。真实高德选店、选时段并确认后，首页显示聚餐，原聊天留在线索页。",
     "steps": [
       {
         "image": "01-original.png",
-        "caption": "前次验收使用的微信聊天原图"
+        "caption": "同一张聚餐聊天原图"
       },
       {
         "image": "02-import.png",
-        "caption": "App 接收截图"
+        "caption": "App 接收原图"
       },
       {
         "image": "03-ocr.png",
-        "caption": "本机 OCR 识别结果"
+        "caption": "本机 OCR，首句末尾接回同一条气泡"
       },
       {
         "image": "04-speakers.png",
-        "caption": "核对两位发言人"
+        "caption": "核对双方姓名与发言归属"
       },
       {
         "image": "05-consent.png",
-        "caption": "允许上传核对后的文字"
+        "caption": "允许同步核对后的文字"
       },
       {
         "image": "06-clue-synced.png",
@@ -63,148 +63,174 @@
       },
       {
         "image": "07-create.png",
-        "caption": "建立聚会协调事项"
+        "caption": "创建聚会协调事项"
       },
       {
         "image": "08-select-source.png",
-        "caption": "选中刚同步的聊天线索"
+        "caption": "勾选同一张聊天的线索"
       },
       {
-        "image": "09-ask-city.png",
-        "caption": "追问城市和集合点"
+        "image": "09-submit.png",
+        "caption": "填写任务并提交"
       },
       {
-        "image": "10-answer-city.png",
-        "caption": "补充北京首都图书馆与限制条件"
+        "image": "10-city-question.png",
+        "caption": "云端追问城市与集合点"
       },
       {
-        "image": "11-restaurants.png",
-        "caption": "真实高德候选及推荐理由"
+        "image": "11-city-answer.png",
+        "caption": "补充集合点和限制条件"
       },
       {
-        "image": "12-venue-conditions.png",
-        "caption": "等位与订位需要向门店核实"
+        "image": "12-restaurants.png",
+        "caption": "真实高德门店与推荐依据"
       },
       {
-        "image": "13-select-venue.png",
-        "caption": "选择第 2 家门店"
+        "image": "13-restrictions.png",
+        "caption": "需向门店核对的信息"
       },
       {
-        "image": "14-time-options.png",
-        "caption": "显示两人共同可用的两个时段"
+        "image": "13a-before-select.png",
+        "caption": "门店待选择"
       },
       {
-        "image": "15-select-time.png",
+        "image": "14-select-venue.png",
+        "caption": "选择第二家门店"
+      },
+      {
+        "image": "15-time-options.png",
+        "caption": "两个共同可用时段"
+      },
+      {
+        "image": "16-select-time.png",
         "caption": "选择 12 月 5 日 19:00"
       },
       {
-        "image": "16-draft.png",
-        "caption": "核对所选门店和时间"
+        "image": "17-review.png",
+        "caption": "核对所选门店和日期"
       },
       {
-        "image": "17-venue-check.png",
-        "caption": "核对价格来源和到店前要确认的事项"
+        "image": "17a-venue-check.png",
+        "caption": "价格来源和到店前核对"
       },
       {
         "image": "18-confirm.png",
-        "caption": "确认按钮和写入前状态"
+        "caption": "确认写入前"
       },
       {
         "image": "19-home.png",
-        "caption": "首页显示 12 月 5 日的正式聚餐"
+        "caption": "同步首页，看到已确认聚餐"
       },
       {
         "image": "20-detail.png",
-        "caption": "点开正式聚餐，核对门店与时间"
+        "caption": "查看聚餐日期和门店"
+      },
+      {
+        "image": "21-home-no-duplicate.png",
+        "caption": "首页没有原始聊天重复卡"
+      },
+      {
+        "image": "22-clue-retained.png",
+        "caption": "原聊天仍在线索中"
       }
-    ]
+    ],
+    "evidenceDirectory": "ocr-home-fix/party"
   },
   {
     "id": "travel",
     "title": "沪杭苏三日游",
     "description": "用两张连续聊天截图检验三城、三天共六项安排，以及西湖集合改期。",
-    "note": "真实云端保留六项正式安排，改期后卡片标识不变。App 首页会额外显示一张从截图首句生成、日期错位的待确认卡。",
+    "note": "使用同两张原图，真实模型整理六项。改期沿用原卡，确认后首页无重复来源卡，原聊天仍可查看。",
     "steps": [
       {
+        "image": "00-create.png",
+        "caption": "建立日程安排事项"
+      },
+      {
         "image": "a01-original.png",
-        "caption": "首轮聊天原图"
+        "caption": "首轮原图"
       },
       {
         "image": "a02-import.png",
-        "caption": "首轮截图已进入 App"
+        "caption": "首轮截图已接收"
       },
       {
         "image": "a03-ocr.png",
-        "caption": "首轮 OCR 核对"
+        "caption": "首轮本机 OCR"
       },
       {
         "image": "a04-review.png",
-        "caption": "首轮发言人与同步授权"
+        "caption": "首轮核对发言人并授权"
       },
       {
         "image": "a05-clue.png",
-        "caption": "首轮线索已同步"
+        "caption": "首轮已同步的线索"
       },
       {
         "image": "a06-draft.png",
-        "caption": "首轮云端日程等待确认"
+        "caption": "首轮草稿等待确认"
       },
       {
         "image": "a07-confirmed.png",
-        "caption": "首轮确认写入"
+        "caption": "首轮方案确认写入"
       },
       {
         "image": "a08-home.png",
-        "caption": "首轮同步首页"
+        "caption": "首轮首页同步后无重复卡"
       },
       {
         "image": "b01-original.png",
-        "caption": "改期聊天原图"
+        "caption": "改期原图"
       },
       {
         "image": "b02-import.png",
-        "caption": "改期截图已进入 App"
+        "caption": "改期截图已接收"
       },
       {
         "image": "b03-ocr.png",
-        "caption": "改期 OCR 核对"
+        "caption": "改期本机 OCR"
       },
       {
         "image": "b04-review.png",
-        "caption": "改期发言人与同步授权"
+        "caption": "改期核对发言人并授权"
       },
       {
         "image": "b05-clue.png",
-        "caption": "改期线索已同步"
+        "caption": "改期已同步的线索"
       },
       {
         "image": "b06-draft.png",
-        "caption": "改期云端日程等待确认"
+        "caption": "改期草稿等待确认"
       },
       {
         "image": "b07-confirmed.png",
-        "caption": "改期确认写入"
+        "caption": "改期方案确认写入"
       },
       {
         "image": "b08-home.png",
-        "caption": "改期同步首页"
+        "caption": "改期首页同步后无重复卡"
       },
       {
         "image": "home-1201.png",
-        "caption": "12 月 1 日：上海出发与杭州抵达"
+        "caption": "12 月 1 日上海出发与杭州抵达"
       },
       {
         "image": "home-1202.png",
-        "caption": "12 月 2 日：西湖改期与杭州夜间出发"
+        "caption": "12 月 2 日西湖集合改到 11:30"
       },
       {
         "image": "home-1203.png",
-        "caption": "12 月 3 日：苏州凌晨抵达与博物馆"
+        "caption": "12 月 2 日深夜出发与 12 月 3 日凌晨抵达"
       },
       {
         "image": "suzhou-detail.png",
-        "caption": "苏州凌晨抵达的日期和时间"
+        "caption": "苏州站次日凌晨抵达详情"
+      },
+      {
+        "image": "clues-retained.png",
+        "caption": "两轮原始聊天继续保留在线索页"
       }
-    ]
+    ],
+    "evidenceDirectory": "ocr-home-fix/travel"
   }
 ]

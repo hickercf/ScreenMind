@@ -114,7 +114,7 @@ class AgentBridgeTests(unittest.TestCase):
               patch("backend.agent_bridge.create_app", side_effect=lambda cfg: create_agent_app(cfg, provider=Provider())),
               patch("screenmind.worker.AmapRestaurantSearch", return_value=search)):
             work = self.work("party")
-            event = self.upload("2026年12月5日 19:00 在北京找面馆")
+            event = self.upload("12月5日18:30以后有空，6日12:00也行。\n我在北京。")
             submitted, _ = self.start(work, [event])
             task = self.wait(submitted["id"])
             output = task["interaction"]
@@ -124,6 +124,7 @@ class AgentBridgeTests(unittest.TestCase):
             self.assertEqual(self.req("GET", route, user=self.b).status_code, 404)
             home = self.req("GET", "home/sdui").json()
             self.assertFalse(any(event.get("sourceTaskId") == task["id"] for event in home["events"]))
+            self.assertIn("evt_" + event["event_id"], {item["id"] for item in home["events"]})
 
             reply = self.response(task, "answer", question_id=output["question_id"], answer="2")
             response = self.req("POST", route + "/responses", reply)
@@ -136,6 +137,9 @@ class AgentBridgeTests(unittest.TestCase):
             deck = self.req("GET", f"agent/works/{work['id']}/plan").json()
             self.assertEqual(deck["version"], 1)
             self.assertEqual(deck["confirmed"][0]["value"], "手工面馆")
+            home = self.req("GET", "home/sdui").json()
+            self.assertNotIn("evt_" + event["event_id"], {item["id"] for item in home["events"]})
+            self.assertIn(event["event_id"], {item["event_id"] for item in self.req("GET", "events").json()["items"]})
 
     def test_memory_and_delegation_endpoints_preserve_account_isolation(self):
         w = self.work()
@@ -330,6 +334,52 @@ class AgentBridgeTests(unittest.TestCase):
         other = self.work()
         next_task, _ = self.start(other, [event])
         self.assertEqual(self.wait(next_task['id'])['status'], 'waiting_input')
+
+    def test_confirmed_schedule_hides_only_the_consumed_chat_revisions_through_reschedule(self):
+        work = self.work("schedule")
+
+        def chat(text, message_at, start_at, **fields):
+            changes = [{"id": "west-lake", "at": start_at, **fields}]
+            fixture = json.dumps({"schedule_changes": changes}, ensure_ascii=False)
+            stamp = "2026-11-29T12:00:00+08:00"
+            return self.upload(text, captured_at=stamp, payload={"text": f"{text}\n{fixture}", "screen": {
+                "event_id": str(uuid4()), "session_id": "trip", "app_package": "cn.screenmind.qachat",
+                "app_name": "合成聊天", "page_title": "旅行", "captured_at": stamp,
+                "blocks": [{"id": "chat", "kind": "chat", "message_at": message_at, "text": text},
+                           {"id": "fixture", "kind": "chat", "message_at": message_at, "text": fixture}],
+            }})
+
+        def home():
+            return {card["id"]: card for card in self.req("GET", "home/sdui").json()["events"]}
+
+        def accept(event):
+            task, _ = self.start(work, [event])
+            task = self.wait(task["id"])
+            self.assertIn("evt_" + event["event_id"], home())
+            reply = self.response(task, "accept_state", proposal_id=task["interaction"]["proposal_id"])
+            self.assertEqual(self.req("POST", f"agent/tasks/{task['id']}/responses", reply).status_code, 202)
+
+        first = chat("12月2日10:30杭州西湖集合。", "2026-11-29T08:26:00+08:00",
+                     "2026-12-02T10:30:00+08:00", title="杭州西湖集合")
+        second = chat("西湖集合改到12月2日11:30。", "2026-11-29T09:02:00+08:00", "2026-12-02T11:30:00+08:00")
+        unrelated = self.upload("12月3日15:00平江路还没定。")
+        formal = f"work_{work['id']}_item_west-lake"
+        accept(first)
+        self.assertEqual(home()[formal]["scheduledAt"], "2026-12-02T10:30:00+08:00")
+        accept(second)
+        cards = home()
+        self.assertEqual(cards[formal]["scheduledAt"], "2026-12-02T11:30:00+08:00")
+        self.assertNotIn("evt_" + first["event_id"], cards)
+        self.assertNotIn("evt_" + second["event_id"], cards)
+        self.assertIn("evt_" + unrelated["event_id"], cards)
+        self.assertTrue({first["event_id"], second["event_id"]}.issubset(
+            {item["event_id"] for item in self.req("GET", "events").json()["items"]}))
+        first["revision"] = 2
+        blocks = first["payload"]["screen"]["blocks"]
+        blocks[0]["text"] = "12月2日12:00提出另一种安排，等确认。"
+        first["payload"]["text"] = "\n".join(block["text"] for block in blocks)
+        self.assertEqual(self.req("POST", "events", first).status_code, 200)
+        self.assertIn("evt_" + first["event_id"], home())
 
     def test_delete_persists_and_invalidates_after_restart(self):
         w, event, task = self.schedule()

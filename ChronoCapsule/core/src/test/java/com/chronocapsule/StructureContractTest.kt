@@ -58,4 +58,28 @@ class StructureContractTest {
         assertTrue(CrossScreenDeduper.filter(listOf(first),"wx","项目组").blocks.isEmpty())
         assertEquals(1,CrossScreenDeduper.filter(listOf(first.copy(messageAt="2026-11-14T12:00:00+08:00")),"wx","项目组").blocks.size)
     }
+
+    @Test fun avatarGlyphsDoNotBecomeMessagesOrSplitAWrappedReply() {
+        fun line(text: String, left: Int, top: Int, right: Int, bottom: Int) =
+            OcrLine(text, .99f, OcrBox(left, top, right, bottom))
+        val lines = listOf(
+            line("阿宁", 320, 108, 400, 135),
+            line("11月28日 20:03", 274, 195, 450, 221),
+            line("12月5日18:30以后有空，6日12:00也", 181, 239, 630, 269),
+            line("二", 669, 245, 685, 263),
+            line("行。", 177, 270, 226, 306),
+            line("11月28日 20:06", 274, 613, 450, 639),
+            line("我不吃辣，也不想排太久。", 77, 661, 388, 694),
+            line("二", 33, 688, 45, 702),
+            line("11月28日 20:07", 274, 735, 450, 761),
+            line("二", 605, 782, 629, 806),
+            line("11月28日 20:08", 274, 830, 450, 856),
+            line("0", 83, 881, 98, 905),
+        )
+        val messages = ScreenStructurer.structure(lines, 720, 1280).messages
+        assertEquals(listOf("12月5日18:30以后有空，6日12:00也行。", "我不吃辣，也不想排太久。", "二", "0"),
+            messages.map { it.text })
+        assertEquals(listOf("self", "peer", "self", "peer"), messages.map { it.role })
+        assertEquals("11月28日 20:03", messages.first().time)
+    }
 }

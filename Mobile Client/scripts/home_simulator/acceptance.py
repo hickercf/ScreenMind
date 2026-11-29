@@ -90,6 +90,11 @@ class Replay:
                            and item["lifecycleStage"] == "CONFIRMED"})
         return result
 
+    def source_cards(self, day):
+        native = self.home(day)["nativeState"]
+        return {card["sourceEventId"] for card in [*native["events"], native["crossDayRelay"]]
+                if card and card.get("sourceEventId")}
+
 
 class PartyFixtureProvider:
     mode = "openai-compatible"
@@ -195,7 +200,9 @@ def party(session, passed):
         cards = list(api.confirmed(work, (PARTY_DATE,)).values())
         assert len(cards) == 1 and cards[0]["subtitle"] == choices[1]["name"] and cards[0]["time"] == "19:00"
         assert api.deck(work)["version"] == 1, "确认后版本未更新。"
-        passed("确认后，当日首页只出现一条所选门店和时段对应的正式卡片。")
+        assert event["event_id"] not in api.source_cards(PARTY_DATE), "确认后原聊天仍有一张首页卡。"
+        assert any(item["event_id"] == event["event_id"] for item in api.get("/v1/events")["items"])
+        passed("首页显示所选门店和时段，原聊天留在线索页。")
 
 
 def travel(session, passed):
@@ -230,7 +237,11 @@ def travel(session, passed):
             key: ("2026-12-02T11:30:00+08:00" if key == rescheduled else card["scheduledAt"])
             for key, card in before.items()
         }, "改期影响了其他日程。"
+        sources = {original["event_id"], update["event_id"]}
+        assert not sources & api.source_cards(TRIP_DATES[0]), "旅行聊天在首页重复生成了卡片。"
+        assert sources <= {item["event_id"] for item in api.get("/v1/events")["items"]}
         passed("西湖集合以同一卡片从 10:30 改到 11:30，其余五项保留。")
+        passed("两轮聊天留在线索页，确认后首页没有重复的来源卡。")
 
 
 CASES = {"location": location, "party": party, "travel": travel}

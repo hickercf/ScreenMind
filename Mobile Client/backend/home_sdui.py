@@ -559,18 +559,37 @@ def _link_ticket_receipts(cards):
     return [c for c in cards if c["id"] not in linked]
 
 
-def _collect_agent_cards(agent_hub, user_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], set[tuple[str, int]]]:
+def _mobile_sources(store, work_id, refs):
+    screens = {ref.partition(":")[0] for ref in refs if ref.startswith("scr_")}
+    if not screens:
+        return set()
+    rows = store.db.execute("SELECT event_id, revision, screen_id FROM mobile_evidence WHERE work_id=?", (work_id,))
+    return {(row["event_id"], row["revision"]) for row in rows if row["screen_id"] in screens}
+
+
+def _schedule_source_refs(store, work_id):
+    # A reschedule replaces the item's source_refs. Earlier committed versions still
+    # account for their original screenshots, including in existing databases.
+    return [row[0] for row in store.db.execute(
+        """SELECT DISTINCT refs.value FROM memories
+           JOIN json_each(memories.state, '$.items') AS items
+           JOIN json_each(items.value, '$.source_refs') AS refs
+           WHERE memories.work_id = ? AND refs.type = 'text'""", (work_id,))]
+
+
+def _collect_agent_cards(agent_hub, user_id: str):
     """Read confirmed and waiting_input cards from user's isolated Cloud Agent store if initialized."""
     active_cards: list[dict[str, Any]] = []
     archived_cards: list[dict[str, Any]] = []
     party_sources: set[tuple[str, int]] = set()
+    schedule_sources: set[tuple[str, int]] = set()
     if agent_hub is None or user_id not in getattr(agent_hub, "entries", {}):
-        return active_cards, archived_cards, party_sources
+        return active_cards, archived_cards, party_sources, schedule_sources
     store = agent_hub.entries[user_id].app.state.store
     try:
         works = store.list_works()
     except Exception:
-        return active_cards, archived_cards, party_sources
+        return active_cards, archived_cards, party_sources, schedule_sources
 
     for work in works:
         wid = work["id"]
@@ -581,6 +600,7 @@ def _collect_agent_cards(agent_hub, user_id: str) -> tuple[list[dict[str, Any]],
         # Schedule items from confirmed state
         items = state.get("items")
         if isinstance(items, dict):
+            schedule_sources.update(_mobile_sources(store, wid, _schedule_source_refs(store, wid)))
             for key, item in items.items():
                 title = item.get("title") or work["title"]
                 at_iso = item.get("at")
@@ -631,13 +651,7 @@ def _collect_agent_cards(agent_hub, user_id: str) -> tuple[list[dict[str, Any]],
             participants = plan.get("participants") or []
             attending = [p for p in participants if p.get("status") == "attending"]
             declined = [p for p in participants if p.get("status") == "declined"]
-            screens = {ref.partition(":")[0] for ref in state.get("processed_sources", [])}
-            if screens:
-                rows = store.db.execute(
-                    "SELECT event_id, revision, screen_id FROM mobile_evidence WHERE work_id=?",
-                    (wid,),
-                )
-                party_sources.update((row["event_id"], row["revision"]) for row in rows if row["screen_id"] in screens)
+            party_sources.update(_mobile_sources(store, wid, state.get("processed_sources", [])))
             start = timestamp(state.get("scheduled_at")) or party_start(plan.get("time"))
             at_iso = start.isoformat() if start else None
             time_str, sort_min = extract_time_minutes("", at_iso) if at_iso else ("日期待确认", 24 * 60)
@@ -699,7 +713,7 @@ def _collect_agent_cards(agent_hub, user_id: str) -> tuple[list[dict[str, Any]],
                 "hasAlert": False,
             })
 
-    return active_cards, archived_cards, party_sources
+    return active_cards, archived_cards, party_sources, schedule_sources
 
 
 def _compute_connectors(events: list[dict[str, Any]], day, alert_card_id: str | None) -> None:
@@ -804,7 +818,7 @@ def build_home_sdui(conn, agent_hub, user_id: str, *, live: bool = False) -> dic
     raw_events = [json.loads(r["body"]) for r in event_rows]
 
     # Collect Agent works & tasks
-    agent_active, agent_archived, party_sources = _collect_agent_cards(agent_hub, user_id)
+    agent_active, agent_archived, party_sources, schedule_sources = _collect_agent_cards(agent_hub, user_id)
 
     showcase_mode = bool(user_state.get("showcaseMode"))
     archived_events: list[dict[str, Any]] = []
@@ -842,8 +856,13 @@ def build_home_sdui(conn, agent_hub, user_id: str, *, live: bool = False) -> dic
             card = _build_card_from_event(event)
             if card is None:
                 continue
+            source = (event["event_id"], event["revision"])
             if (card["category"] == "DINING" and not event.get("occurred_at")
-                    and (event["event_id"], event["revision"]) in party_sources):
+                    and source in party_sources):
+                continue
+            if (event.get("source_kind") == "screenshot_ocr" and event.get("event_type") == "message"
+                    and not event.get("occurred_at") and card["lifecycleStage"] == "PROPOSAL"
+                    and (source in party_sources or source in schedule_sources)):
                 continue
             clue_cards.append(card)
         for card in _link_ticket_receipts(clue_cards):

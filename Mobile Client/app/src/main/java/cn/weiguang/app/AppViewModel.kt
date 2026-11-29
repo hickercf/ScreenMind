@@ -504,7 +504,11 @@ class AppViewModel(application: Application, private val savedState: SavedStateH
                 reminderStrip = card.reminderStrip?.takeUnless { card.id in localHomeMutation.dismissedReminders })
         }
         val visible = cards.values.filterNot { it.id in hidden }.map(::adjusted)
-        val relay = (remote?.crossDayRelay ?: local.crossDayRelay)?.takeUnless {
+        val localRelay = local.crossDayRelay?.takeUnless { relay ->
+            remote != null && sources[relay.sourceEventId]?.syncState == "synced" &&
+                remote.events.none { it.sourceEventId == relay.sourceEventId }
+        }
+        val relay = (remote?.crossDayRelay ?: localRelay)?.takeUnless {
             it.id in hidden || "evt_${it.sourceEventId}" in hidden
         }?.let(::adjusted)
         return (remote ?: local).copy(events = visible, crossDayRelay = relay,

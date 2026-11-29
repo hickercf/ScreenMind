@@ -140,7 +140,8 @@ object ScreenStructurer {
                 ny < INPUT_AREA_RATIO &&
                 it.score >= MIN_SCORE &&
                 it.box.height / h >= MIN_HEIGHT_RATIO &&
-                it.text.isNotBlank()
+                it.text.isNotBlank() &&
+                !isAvatarNoise(it, w)
         }.sortedWith(compareBy({ it.box.top }, { it.box.left }))
 
         // ---- 群聊判定：标题带 (人数) ----
@@ -174,7 +175,6 @@ object ScreenStructurer {
                 previousLine = null
                 continue
             }
-            if (isAvatarNoise(line, w)) continue
             val prior = previousLine
             previousLine = line
             val previousMessage = messages.lastOrNull()
@@ -231,8 +231,15 @@ object ScreenStructurer {
 
     private fun isAvatarNoise(line: OcrLine, width: Float): Boolean {
         val text = line.text.trim()
-        val atEdge = line.box.centerX < .085f * width || line.box.centerX > .915f * width
-        return atEdge && text.length <= 2 && text.all { it.code < 128 }
+        if (text.length > 2) return false
+        val margin = .085f * width
+        val box = line.box
+        val inAvatarLane = box.right <= margin || box.left >= width - margin
+        val centerAtEdge = box.centerX < margin || box.centerX > width - margin
+        // Small avatar details can decode as CJK glyphs. Use the box, not the recognized glyph,
+        // so a standalone 二 or 0 inside the message column is kept.
+        return (inAvatarLane && box.width <= .045f * width) ||
+            (centerAtEdge && text.all { it.code < 128 })
     }
 
     private fun isWrappedLine(message: Message, previous: OcrLine, next: OcrLine, width: Float): Boolean {

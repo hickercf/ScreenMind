@@ -23,7 +23,7 @@ function openCase(entry, button) {
     const link = document.createElement("a");
     const picture = document.createElement("img");
     const label = document.createElement("figcaption");
-    link.href = "/qa-evidence/" + entry.id + "/" + encodeURIComponent(image);
+    link.href = "/qa-evidence/" + (entry.evidenceDirectory || entry.id) + "/" + encodeURIComponent(image);
     link.target = "_blank";
     link.rel = "noopener";
     picture.src = link.href;
