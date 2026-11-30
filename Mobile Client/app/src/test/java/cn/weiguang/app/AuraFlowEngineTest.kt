@@ -111,7 +111,7 @@ class AuraFlowEngineTest {
             {
               "nativeState":{"events":[{
                 "id":"dinner","category":"DINING","lifecycleStage":"CONFIRMED",
-                "title":"晚饭（店未定，待推荐）","subtitle":"杭州东站",
+                "title":"晚饭（杭州东站附近，店未定）","subtitle":"杭州东站",
                 "timing":{"startAt":"2026-12-01T21:10:00+08:00"},
                 "scheduleDetails":{"recommendation":{"kind":"restaurant","city":"杭州","near":"杭州东站"}}
               }]},
@@ -121,13 +121,13 @@ class AuraFlowEngineTest {
         )
         fun agendaCard() = AuraFlowState.fromJson(wire).agenda(now).later.single().card
         val rawCard = agendaCard()
-        assertEquals("晚饭（店未定，待推荐）", rawCard.title)
+        assertEquals("晚饭（杭州东站附近，店未定）", rawCard.title)
         assertEquals("杭州东站", rawCard.subtitle)
 
         val places = wire.getJSONObject("homeContext").getJSONObject("places")
         places.put("dinner", JSONObject().put("placeId", "saved").put("name", "家常菜馆"))
         val selected = agendaCard()
-        assertEquals("晚饭", selected.title)
+        assertEquals("晚饭（杭州东站附近）", selected.title)
         assertEquals("家常菜馆", selected.subtitle)
         assertEquals(rawCard.scheduledAt, selected.scheduledAt)
         assertEquals(rawCard.scheduleDetails, selected.scheduleDetails)
@@ -138,6 +138,7 @@ class AuraFlowEngineTest {
         }
 
         places.getJSONObject("dinner").put("name", "另一家菜馆")
+        assertEquals("晚饭（杭州东站附近）", agendaCard().title)
         assertEquals("另一家菜馆", agendaCard().subtitle)
         places.remove("dinner")
         assertEquals(rawCard, agendaCard())
@@ -157,6 +158,8 @@ class AuraFlowEngineTest {
         assertEquals("杭州入住（高铁到达后）", selected.withSelectedVenue(place).title)
         val mixedTitle = raw.copy(title = "杭州入住（高铁到达后，先放行李）")
         assertEquals(mixedTitle.title, mixedTitle.withSelectedVenue(place).title)
+        val mixedStatus = raw.copy(title = "杭州入住 (待备选, 杭州东站附近; 靠东广场, 酒店未定)")
+        assertEquals("杭州入住 (杭州东站附近; 靠东广场)", mixedStatus.withSelectedVenue(place).title)
         val ordinary = raw.copy(scheduleDetails = null)
         assertEquals(ordinary, ordinary.withSelectedVenue(place))
     }

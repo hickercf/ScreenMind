@@ -1,0 +1,20 @@
+{
+  "provider": "openai-compatible",
+  "apk_sha256": "8d22cb277b1e09608d3b2ea67ec1ddf6eff8bd21d176c41b2075ca20dd38073c",
+  "version_code": 28,
+  "input_images": 3,
+  "input_messages": 10,
+  "test_prompt": "请用三张截图只整理 12 月 1 日已约好时间的杭州晚饭。行程使用 2026 年和北京时间（UTC+8）。保留对话中的步行、预算和口味条件。标题请用「晚饭（聊天中的地标范围，店未定）」格式，地标范围从聊天提取。整理为待确认日程。",
+  "dinner_source_title": "晚饭（杭州东站，店未定）",
+  "dinner_display_title": "晚饭（杭州东站）",
+  "locative_phrase": "杭州东站",
+  "venue": "良记卷饼·粥·凉皮(东站店)",
+  "address": "全福桥路2号杭州东站B1层",
+  "candidates": 3,
+  "starts_at": "2026-12-01T21:10:00+08:00",
+  "checked_after_sync": true,
+  "place_persisted": true,
+  "android_unit_tests": 38,
+  "app_model_confirmation": true,
+  "source_case": "travel-production-0424"
+}
