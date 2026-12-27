@@ -41,9 +41,13 @@ class AgentFlowTest {
         compose.waitUntil(15000) { compose.onAllNodesWithText("同步完成", substring = false).fetchSemanticsNodes().isEmpty() }
         val recordedTime = cn.weiguang.app.ui.ReadableText.scheduleTime("2026-12-10T18:00:00+08:00")
         val clue = "组会，$recordedTime"
-        compose.onNodeWithText(clue).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("线索", useUnmergedTree = true).performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithText(clue).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("clue-library").performScrollToNode(hasText(clue))
+        compose.onNodeWithText(clue).assertIsDisplayed()
         compose.onAllNodesWithText("schedule_changes", substring = true).assertCountEquals(0)
-        compose.onNodeWithText(clue).assertHasClickAction().performClick()
+        compose.onNodeWithTag("clue-library").performScrollToNode(hasText("纠错"))
+        compose.onNodeWithText("纠错").performClick()
         compose.onNodeWithTag("clue-editor-text").assertTextContains(clue)
         compose.onAllNodesWithText("schedule_changes", substring = true).assertCountEquals(0)
         compose.onNodeWithText("完成").performScrollTo().performClick()
@@ -51,6 +55,8 @@ class AgentFlowTest {
         val unchanged = runBlocking { requireNotNull(repository.database.events().get(event.accountKey, event.eventId)) }
         assertEquals(1, unchanged.revision)
         assertEquals("synced", unchanged.syncState)
+        compose.onNodeWithText("首页", useUnmergedTree = true).performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("open-agent").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("open-agent").performScrollTo().performClick()
         compose.onNodeWithTag("agent-work-title").performTextInput("设备端日程测试")
         compose.waitUntil(30000) { compose.onAllNodesWithTag("agent-plugin-schedule").fetchSemanticsNodes().isNotEmpty() }

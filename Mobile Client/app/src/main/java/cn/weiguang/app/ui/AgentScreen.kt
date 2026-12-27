@@ -523,7 +523,7 @@ private fun CalendarPreview(model: AppViewModel, items: JSONObject) {
             enabled = !model.busy && validEnd,
             secondary = true,
             modifier = Modifier.weight(1f),
-        ) { Text("导出 .ics") }
+        ) { Text("预览日历") }
     }
     if (pickingEnd) {
         WorkspaceDateTimeDialog(

@@ -50,19 +50,27 @@ def find_and_tap(labels, wait_s=3.0):
         root = ET.fromstring(res.stdout.strip())
     except ET.ParseError:
         return False
-    for node in root.iter("node"):
-        text = (node.attrib.get("text") or "").strip()
-        desc = (node.attrib.get("content-desc") or "").strip()
-        if any(lbl == text or lbl == desc or lbl in text or lbl in desc for lbl in labels):
-            bounds = node.attrib.get("bounds", "")
-            m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
-            if m:
-                x1, y1, x2, y2 = map(int, m.groups())
-                cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
-                print(f"Tapping '{text or desc}' at ({cx}, {cy})")
-                adb("shell", "input", "tap", str(cx), str(cy))
-                time.sleep(wait_s)
-                return True
+    # Prefer exact label match (e.g. bottom-nav tab '线索') before substring match
+    nodes = list(root.iter("node"))
+    for exact in (True, False):
+        for node in nodes:
+            text = (node.attrib.get("text") or "").strip()
+            desc = (node.attrib.get("content-desc") or "").strip()
+            matched = (
+                any(lbl == text or lbl == desc for lbl in labels)
+                if exact
+                else any(lbl in text or lbl in desc for lbl in labels)
+            )
+            if matched:
+                bounds = node.attrib.get("bounds", "")
+                m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
+                if m:
+                    x1, y1, x2, y2 = map(int, m.groups())
+                    cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+                    print(f"Tapping '{text or desc}' (exact={exact}) at ({cx}, {cy})")
+                    adb("shell", "input", "tap", str(cx), str(cy))
+                    time.sleep(wait_s)
+                    return True
     return False
 
 if find_and_tap(["先离线使用"], wait_s=4.0):
@@ -99,11 +107,12 @@ set -e
 
 # Phase 3: Always collect in-test screenshots and logcat before emulator shuts down
 echo "=== Phase 3: Collecting Screenshots & Logcat (TEST_RC=$TEST_RC) ==="
+adb shell ls -la /storage/emulated/0/Android/data/cn.weiguang.app/files/ || true
 for sub in screenshots window-theme workspace-screens; do
-  if adb shell "[ -d /sdcard/Android/data/cn.weiguang.app/files/$sub ]"; then
-    mkdir -p "$ART_DIR/device-screenshots/$sub"
+  mkdir -p "$ART_DIR/device-screenshots/$sub"
+  adb pull "/storage/emulated/0/Android/data/cn.weiguang.app/files/$sub/." "$ART_DIR/device-screenshots/$sub/" || \
     adb pull "/sdcard/Android/data/cn.weiguang.app/files/$sub/." "$ART_DIR/device-screenshots/$sub/" || true
-  fi
+  rmdir "$ART_DIR/device-screenshots/$sub" 2>/dev/null || true
 done
 adb logcat -d -s AndroidRuntime:E > "$ART_DIR/logcat-fatal.txt" || true
 adb logcat -d "*:E" > "$ART_DIR/logcat-errors.txt" || true
