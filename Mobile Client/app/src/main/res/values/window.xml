@@ -1,5 +1,5 @@
 <resources>
-    <color name="workspace_accent">#2859C7</color>
-    <color name="workspace_window_background">#F5F7FB</color>
+    <color name="workspace_accent">#D12F6E</color>
+    <color name="workspace_window_background">#FFF7FA</color>
     <bool name="workspace_light_system_bars">true</bool>
 </resources>

@@ -117,7 +117,9 @@ if find_and_tap(["先离线使用"], wait_s=4.0, retries=4):
         snap("04-offline-cloud.png")
     if find_and_tap(["我的"], wait_s=3.0):
         snap("05-offline-profile.png")
-        # Switch to dark theme and capture dark profile + dark AuraFlow home
+        # Scroll down past PrivacyShieldCard so theme chips ('深色') are visible, then capture Night Sakura mode
+        adb("shell", "input", "swipe", "540", "1700", "540", "650", "300")
+        time.sleep(1.5)
         if find_and_tap(["深色"], wait_s=3.0, retries=2):
             snap("06-offline-profile-dark.png")
             if find_and_tap(["首页"], wait_s=3.0):

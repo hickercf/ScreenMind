@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -206,10 +207,10 @@ fun AuraFlowHomeScreen(
     val mascotTitle = when (resolvedMascotState) {
         MascotState.ALERTING -> "行程变动预警"
         MascotState.THINKING -> "正在更新"
-        MascotState.LISTENING -> "正在端侧记录聊天"
-        MascotState.SLEEPING -> if (sdui.showcaseMode) "AuraFlow 全场景示例"
-            else if (agenda.today.isEmpty()) "今天没有安排 · 小助手静静守候"
-            else "今日行程 · 灵枢守候中"
+        MascotState.LISTENING -> "端侧记录中"
+        MascotState.SLEEPING -> if (sdui.showcaseMode) "全场景示例"
+            else if (agenda.today.isEmpty()) "今日静静守候"
+            else "今日行程"
     }
     val mascotDetail = when (resolvedMascotState) {
         MascotState.ALERTING -> alertCard?.connectorToNext?.label ?: "监测到行程异常，点此查看 B 计划"
@@ -565,15 +566,24 @@ private fun ActionGlassChip(
 ) {
     Row(
         modifier = modifier
+            .then(
+                if (enabled) Modifier.shadow(
+                    elevation = 4.dp,
+                    shape = CircleShape,
+                    clip = false,
+                    ambientColor = AuraColors.SakuraShadow,
+                    spotColor = AuraColors.SakuraShadow,
+                ) else Modifier
+            )
             .clip(CircleShape)
             .background(if (enabled) AuraColors.CardSolidTop else AuraColors.Tint)
-            .border(1.dp, if (enabled) AuraColors.HairlineStrong else AuraColors.Hairline, CircleShape)
+            .border(1.4.dp, if (enabled) AuraColors.Hairline else AuraColors.Hairline.copy(alpha = 0.65f), CircleShape)
             .clickable(enabled = enabled, onClick = onClick)
-            .heightIn(min = 42.dp).padding(horizontal = 12.dp, vertical = 7.dp),
+            .heightIn(min = 42.dp).padding(horizontal = 13.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Icon(icon, null, tint = if (enabled) accent else AuraColors.TextMuted, modifier = Modifier.size(14.dp))
+        Icon(icon, null, tint = if (enabled) accent else AuraColors.TextMuted, modifier = Modifier.size(15.dp))
         Text(label, color = if (enabled) accent else AuraColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -851,6 +861,7 @@ internal fun TimelineCardNode(
         }
 
         Column(modifier = Modifier.weight(1f)) {
+            val cardShape = remember { RoundedCornerShape(22.dp) }
             val dragFrac = (-swipeOffsetX / 240f).coerceIn(0f, 1f)
             val cardModifier = Modifier
                 .testTag("home-card-${card.id}")
@@ -863,16 +874,25 @@ internal fun TimelineCardNode(
                     scaleY = scale
                     rotationZ = -dragFrac * 2.2f
                 }
-                .clip(RoundedCornerShape(20.dp))
+                .then(
+                    if (isConfirmed) Modifier.shadow(
+                        elevation = 5.dp,
+                        shape = cardShape,
+                        clip = false,
+                        ambientColor = AuraColors.SakuraShadow,
+                        spotColor = AuraColors.SakuraShadow,
+                    ) else Modifier
+                )
+                .clip(cardShape)
                 .then(
                     if (isConfirmed) {
                         Modifier
                             .background(solidBrush)
-                            .border(1.dp, AuraColors.Hairline, RoundedCornerShape(20.dp))
+                            .border(1.5.dp, AuraColors.Hairline, cardShape)
                     } else {
                         Modifier
                             .background(proposalBrush)
-                            .dashedBorder(1.1.dp, palette.accent.copy(alpha = pulseAlpha * .60f), 20.dp)
+                            .dashedBorder(1.4.dp, palette.accent.copy(alpha = pulseAlpha * .72f), 22.dp)
                     }
                 )
                 .then(
@@ -1284,24 +1304,21 @@ private fun RestModeView(
                     }
                 }
         )
-        Box(
-            modifier = Modifier
-                .size(96.dp)
-                .clip(CircleShape)
-                .background(AuraColors.Tint)
-                .border(1.dp, AuraColors.HairlineStrong, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            val coreBrush = remember {
-                Brush.linearGradient(listOf(AuraColors.CardNowTop, AuraColors.Office.copy(alpha = 0.65f)))
-            }
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(104.dp)
                     .clip(CircleShape)
-                    .background(coreBrush)
-            )
-        }
+                    .background(AuraColors.CardSolidTop)
+                    .border(1.5.dp, AuraColors.Hairline, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                AuraMascotCanvas(
+                    state = MascotState.SLEEPING,
+                    accent = AuraColors.SakuraBright,
+                    alt = AuraColors.SakuraPetal,
+                    modifier = Modifier.size(84.dp),
+                )
+            }
     }
         Text("$dateTitle · 休息", color = AuraColors.TextSecondary, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
         Text("今日宜放空", color = AuraColors.TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Medium)

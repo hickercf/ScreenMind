@@ -592,9 +592,9 @@ private fun TravelWorkStateCard(trip: JSONObject, onToast: (String) -> Unit) {
             val depart = leg.optString("depart_at").takeIf { it.isNotBlank() && !leg.isNull("depart_at") }
             val arrive = leg.optString("arrive_at").takeIf { it.isNotBlank() && !leg.isNull("arrive_at") }
             Surface(
-                shape = MaterialTheme.shapes.small,
+                shape = MaterialTheme.shapes.medium,
                 color = colors.surfaceContainerLow,
-                border = BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = 0.65f)),
+                border = BorderStroke(1.2.dp, colors.outlineVariant),
             ) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

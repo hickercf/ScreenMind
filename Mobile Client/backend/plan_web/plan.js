@@ -451,11 +451,10 @@ function clear() {
    EVENT LISTENERS
    ========================================================================== */
 $("theme-toggle").addEventListener("click", () => {
-  const prefersDark = matchMedia("(prefers-color-scheme: dark)").matches;
-  const current = state.theme || (prefersDark ? "dark" : "light");
-  state.theme = current === "dark" ? "light" : "dark";
+  const current = state.theme || "sakura";
+  state.theme = current === "sakura" ? "night-sakura" : "sakura";
   document.documentElement.dataset.theme = state.theme;
-  $("theme-toggle").textContent = state.theme === "dark" ? "切换浅色" : "切换深色";
+  $("theme-toggle").textContent = state.theme === "night-sakura" ? "🌸 樱粉" : "🌙 夜樱";
 });
 
 $("login").addEventListener("submit", async (event) => {

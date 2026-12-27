@@ -293,7 +293,7 @@ fun WeiguangRoot(model: AppViewModel) {
                     shadowElevation = 4.dp,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), thickness = 0.5.dp)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
                         NavigationBar(
                             modifier = Modifier.widthIn(max = 620.dp),
                             tonalElevation = 0.dp,
@@ -317,7 +317,7 @@ fun WeiguangRoot(model: AppViewModel) {
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = MaterialTheme.colorScheme.primary,
                                         selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     ),
@@ -941,9 +941,9 @@ private fun EditorSheet(model: AppViewModel, editor: ClueEditor) {
             }
             if (draft.source == "screenshot_ocr" || draft.piiMaskedCount > 0) {
                 Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = cn.weiguang.app.ui.home.AuraColors.Shopping.copy(alpha = 0.11f),
-                    border = BorderStroke(0.75.dp, cn.weiguang.app.ui.home.AuraColors.Shopping.copy(alpha = 0.35f)),
+                    shape = MaterialTheme.shapes.medium,
+                    color = Color(0xFFEEFAF4),
+                    border = BorderStroke(1.2.dp, cn.weiguang.app.ui.home.AuraColors.ShoppingAlt.copy(alpha = 0.48f)),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),

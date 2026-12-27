@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -70,8 +71,10 @@ internal fun PrivacyShieldCard(
     val accessibilityGranted = captureStatus.connected
 
     val colors = MaterialTheme.colorScheme
-    val shieldGreen = AuraColors.Shopping
-    val heroShape = RoundedCornerShape(18.dp)
+    val isLight = colors.background.luminance() > 0.5f
+    val shieldMint = AuraColors.Shopping
+    val shieldMintBright = AuraColors.ShoppingAlt
+    val heroShape = RoundedCornerShape(22.dp)
 
     WorkspaceCard(accent = true, modifier = modifier.testTag("privacy-shield-card")) {
         Row(
@@ -80,11 +83,12 @@ internal fun PrivacyShieldCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = shieldGreen.copy(alpha = 0.14f),
-                contentColor = shieldGreen,
+                shape = RoundedCornerShape(16.dp),
+                color = if (isLight) Color(0xFFE7FAF1) else shieldMint.copy(alpha = 0.22f),
+                contentColor = if (isLight) shieldMint else shieldMintBright,
+                border = BorderStroke(1.2.dp, shieldMintBright.copy(alpha = 0.45f)),
             ) {
-                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.VerifiedUser, contentDescription = null, modifier = Modifier.size(22.dp))
                 }
             }
@@ -94,15 +98,15 @@ internal fun PrivacyShieldCard(
             }
             Surface(
                 shape = CircleShape,
-                color = shieldGreen.copy(alpha = 0.14f),
-                border = BorderStroke(0.75.dp, shieldGreen.copy(alpha = 0.35f)),
+                color = if (isLight) Color(0xFFE7FAF1) else shieldMint.copy(alpha = 0.22f),
+                border = BorderStroke(1.dp, shieldMintBright.copy(alpha = 0.48f)),
             ) {
                 Text(
-                    text = "0 原图上传",
-                    color = shieldGreen,
+                    text = "🌸 0 原图上传",
+                    color = if (isLight) shieldMint else shieldMintBright,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.5.dp),
                 )
             }
         }
@@ -114,10 +118,11 @@ internal fun PrivacyShieldCard(
                 .clip(heroShape)
                 .background(
                     Brush.linearGradient(
-                        listOf(shieldGreen.copy(alpha = 0.13f), colors.surfaceContainerLow)
+                        if (isLight) listOf(Color(0xFFFFF0F6), Color(0xFFEDFBF4))
+                        else listOf(colors.surfaceContainer, shieldMint.copy(alpha = 0.14f))
                     )
                 )
-                .border(0.75.dp, shieldGreen.copy(alpha = 0.30f), heroShape)
+                .border(1.4.dp, if (isLight) AuraColors.Hairline else shieldMintBright.copy(alpha = 0.35f), heroShape)
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -136,18 +141,18 @@ internal fun PrivacyShieldCard(
                     val count = privacyStats.countOf(type)
                     Surface(
                         shape = CircleShape,
-                        color = if (count > 0) shieldGreen.copy(alpha = 0.14f) else colors.surface,
+                        color = if (count > 0) (if (isLight) Color(0xFFE7FAF1) else shieldMint.copy(alpha = 0.24f)) else colors.surface,
                         border = BorderStroke(
-                            0.6.dp,
-                            if (count > 0) shieldGreen.copy(alpha = 0.42f) else colors.outlineVariant.copy(alpha = 0.7f),
+                            1.dp,
+                            if (count > 0) shieldMintBright.copy(alpha = 0.55f) else colors.outlineVariant,
                         ),
                     ) {
                         Text(
                             text = "${type.label} $count",
-                            color = if (count > 0) shieldGreen else colors.onSurfaceVariant,
+                            color = if (count > 0) (if (isLight) shieldMint else shieldMintBright) else colors.onSurfaceVariant,
                             fontSize = 11.sp,
-                            fontWeight = if (count > 0) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            fontWeight = if (count > 0) FontWeight.SemiBold else FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.5.dp),
                         )
                     }
                 }
@@ -237,7 +242,7 @@ internal fun PrivacyShieldCard(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LearningStatPill("已纠正误判", "${learning.totalDismissed} 次", colors.primary, Modifier.weight(1f))
             LearningStatPill("抑制模式", "${learning.suppressedPatternsCount} 条", AuraColors.Explore, Modifier.weight(1f))
-            LearningStatPill("精准度增益", "+${learning.precisionGainPct}%", shieldGreen, Modifier.weight(1f))
+            LearningStatPill("精准度增益", "+${learning.precisionGainPct}%", if (isLight) shieldMint else shieldMintBright, Modifier.weight(1f))
         }
         if (learning.rules.isNotEmpty()) {
             FlowRow(
@@ -285,19 +290,21 @@ private fun PermissionStatusRow(
     onAction: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val statusColor = if (granted) AuraColors.Shopping else AuraColors.Dining
+    val isLight = colors.background.luminance() > 0.5f
+    val statusColor = if (granted) (if (isLight) AuraColors.Shopping else AuraColors.ShoppingAlt) else colors.primary
+    val rowShape = RoundedCornerShape(18.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(rowShape)
             .background(colors.surfaceContainerLow)
-            .border(0.6.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+            .border(1.2.dp, colors.outlineVariant, rowShape)
             .clickable(onClick = onAction)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = statusColor, modifier = Modifier.size(19.dp))
+        Icon(icon, contentDescription = null, tint = statusColor, modifier = Modifier.size(20.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -305,14 +312,14 @@ private fun PermissionStatusRow(
         Surface(
             shape = CircleShape,
             color = statusColor.copy(alpha = 0.14f),
-            border = BorderStroke(0.6.dp, statusColor.copy(alpha = 0.35f)),
+            border = BorderStroke(1.dp, statusColor.copy(alpha = 0.42f)),
         ) {
             Text(
                 text = if (granted) "已开启" else "一键开启",
                 color = statusColor,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.5.dp),
             )
         }
     }
@@ -321,11 +328,12 @@ private fun PermissionStatusRow(
 @Composable
 private fun LearningStatPill(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val pillShape = RoundedCornerShape(16.dp)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(pillShape)
             .background(colors.surfaceContainerLow)
-            .border(0.6.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+            .border(1.2.dp, accent.copy(alpha = 0.30f), pillShape)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {

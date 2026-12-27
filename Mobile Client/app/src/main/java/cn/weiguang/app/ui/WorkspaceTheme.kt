@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -46,32 +47,33 @@ import androidx.core.view.WindowCompat
 import cn.weiguang.app.R
 
 internal val SakuraLight = lightColorScheme(
-    primary = Color(0xFFA9365C), onPrimary = Color.White,
-    primaryContainer = Color(0xFFFADDE6), onPrimaryContainer = Color(0xFF66243E),
-    secondary = Color(0xFF815568), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFF8E5EC), onSecondaryContainer = Color(0xFF5A3347),
-    tertiary = Color(0xFF845634), tertiaryContainer = Color(0xFFFFE9D4),
-    outline = Color(0xFF9C7282), background = Color(0xFFFFF5F8),
-    surface = Color(0xFFFFFCFD), onSurface = Color(0xFF382332),
-    onBackground = Color(0xFF382332), onSurfaceVariant = Color(0xFF745563),
-    surfaceVariant = Color(0xFFF8E8EE), outlineVariant = Color(0xFFECD4DE),
-    surfaceContainerLow = Color(0xFFFFF4F8), surfaceContainer = Color(0xFFF9E9EF),
-    surfaceContainerHigh = Color(0xFFF7E1EB), surfaceContainerHighest = Color(0xFFF4D8E4),
-    inverseSurface = Color(0xFF503542), inverseOnSurface = Color(0xFFFFEBF3), inversePrimary = Color(0xFFFFB2CB),
+    primary = Color(0xFFD12F6E), onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFE4EE), onPrimaryContainer = Color(0xFF6D2345),
+    secondary = Color(0xFF9C5473), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFFFEDF4), onSecondaryContainer = Color(0xFF5D2740),
+    tertiary = Color(0xFFC24D22), tertiaryContainer = Color(0xFFFFECE5),
+    outline = Color(0xFFE99BB8), background = Color(0xFFFFF7FA),
+    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF3D1D2C),
+    onBackground = Color(0xFF3D1D2C), onSurfaceVariant = Color(0xFF7D4D63),
+    surfaceVariant = Color(0xFFFFEEF4), outlineVariant = Color(0xFFF9C6D9),
+    surfaceContainerLow = Color(0xFFFFFBFD), surfaceContainer = Color(0xFFFFF0F6),
+    surfaceContainerHigh = Color(0xFFFFE4EE), surfaceContainerHighest = Color(0xFFFED7E6),
+    inverseSurface = Color(0xFF472235), inverseOnSurface = Color(0xFFFFF1F6), inversePrimary = Color(0xFFFF9CC0),
     surfaceTint = Color.Transparent
 )
 private val WorkspaceDark = darkColorScheme(
-    primary = Color(0xFFFFB2CB), onPrimary = Color(0xFF582238),
-    primaryContainer = Color(0xFF582A40), onPrimaryContainer = Color(0xFFFFDCE8),
-    secondary = Color(0xFFE0B9C8), onSecondary = Color(0xFF4C2638),
-    secondaryContainer = Color(0xFF483040), onSecondaryContainer = Color(0xFFF8DCE7),
-    outline = Color(0xFFA98595), background = Color(0xFF251820),
-    surface = Color(0xFF32212C), onSurface = Color(0xFFF7E8EF),
-    onBackground = Color(0xFFF7E8EF), onSurfaceVariant = Color(0xFFDBC0CD),
-    surfaceVariant = Color(0xFF47303E), outlineVariant = Color(0xFF614454),
-    surfaceContainerLow = Color(0xFF2C1B26), surfaceContainer = Color(0xFF392530),
-    surfaceContainerHigh = Color(0xFF472D3B), surfaceContainerHighest = Color(0xFF543949),
-    inverseSurface = Color(0xFFF0DBE4), inverseOnSurface = Color(0xFF382332), inversePrimary = Color(0xFFA9365C),
+    primary = Color(0xFFFF85B3), onPrimary = Color(0xFF4B142C),
+    primaryContainer = Color(0xFF5A233D), onPrimaryContainer = Color(0xFFFFE4EE),
+    secondary = Color(0xFFE9B2C9), onSecondary = Color(0xFF431A2D),
+    secondaryContainer = Color(0xFF412338), onSecondaryContainer = Color(0xFFFFE8F1),
+    tertiary = Color(0xFFFFAA88), tertiaryContainer = Color(0xFF4D2922),
+    outline = Color(0xFFB57B96), background = Color(0xFF1A101B),
+    surface = Color(0xFF241626), onSurface = Color(0xFFFFF1F6),
+    onBackground = Color(0xFFFFF1F6), onSurfaceVariant = Color(0xFFE0BACB),
+    surfaceVariant = Color(0xFF362138), outlineVariant = Color(0xFF5A3450),
+    surfaceContainerLow = Color(0xFF211423), surfaceContainer = Color(0xFF2D1B30),
+    surfaceContainerHigh = Color(0xFF3A233D), surfaceContainerHighest = Color(0xFF482C4B),
+    inverseSurface = Color(0xFFFFE8F1), inverseOnSurface = Color(0xFF3D1D2C), inversePrimary = Color(0xFFEC4E89),
     surfaceTint = Color.Transparent
 )
 
@@ -107,11 +109,11 @@ private val WorkspaceTypography = Typography().let {
 }
 
 private val WorkspaceShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(26.dp),
+    extraSmall = RoundedCornerShape(12.dp),
+    small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable
@@ -156,21 +158,31 @@ internal fun WorkspaceCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val isLight = colors.background.luminance() > 0.5f
     val containerColor by animateColorAsState(
         targetValue = if (accent) colors.surfaceContainerLow else colors.surface,
         animationSpec = tween(220),
         label = "card container",
     )
+    val rosyShadow = if (isLight) Color(0x38EC6698) else Color(0x40000000)
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = if (accent) 7.dp else 4.dp,
+                shape = MaterialTheme.shapes.large,
+                clip = false,
+                ambientColor = rosyShadow,
+                spotColor = rosyShadow,
+            ),
         shape = MaterialTheme.shapes.large,
         color = containerColor,
         contentColor = colors.onSurface,
-        tonalElevation = if (accent) 1.dp else 0.dp,
-        shadowElevation = if (accent) 1.5.dp else 0.5.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(
-            width = 0.75.dp,
-            color = if (accent) colors.primary.copy(alpha = 0.22f) else colors.outlineVariant.copy(alpha = 0.72f),
+            width = if (accent) 1.6.dp else 1.4.dp,
+            color = if (accent) colors.primary.copy(alpha = if (isLight) 0.34f else 0.40f) else colors.outlineVariant,
         ),
     ) {
         Column(
@@ -214,11 +226,12 @@ internal fun WorkspaceGlyph(
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(13.dp),
-        color = if (accent) colors.primaryContainer.copy(alpha = 0.75f) else colors.secondaryContainer.copy(alpha = 0.85f),
+        shape = RoundedCornerShape(15.dp),
+        color = if (accent) colors.primaryContainer else colors.secondaryContainer,
         contentColor = if (accent) colors.primary else colors.onSecondaryContainer,
+        border = BorderStroke(1.dp, if (accent) colors.primary.copy(alpha = 0.28f) else colors.outlineVariant.copy(alpha = 0.85f)),
     ) {
-        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(20.dp))
         }
     }
@@ -305,7 +318,7 @@ internal fun WorkspaceBadge(
         shape = CircleShape,
         color = if (accent) colors.primaryContainer else colors.secondaryContainer,
         contentColor = if (accent) colors.onPrimaryContainer else colors.onSecondaryContainer,
-        border = BorderStroke(0.5.dp, if (accent) colors.primary.copy(alpha = 0.25f) else colors.outlineVariant.copy(alpha = 0.6f)),
+        border = BorderStroke(1.dp, if (accent) colors.primary.copy(alpha = 0.34f) else colors.outlineVariant),
     ) {
         Text(
             text = text,
@@ -324,30 +337,43 @@ internal fun WorkspaceButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val isLight = colors.background.luminance() > 0.5f
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.975f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        targetValue = if (isPressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "button scale",
     )
+    val buttonShape = CircleShape
     Button(
         onClick = onClick,
         modifier = modifier
             .heightIn(min = 48.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale },
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .then(
+                if (!secondary && enabled && isLight) {
+                    Modifier.shadow(
+                        elevation = 6.dp,
+                        shape = buttonShape,
+                        clip = false,
+                        ambientColor = Color(0x45EC4E89),
+                        spotColor = Color(0x45EC4E89),
+                    )
+                } else Modifier
+            ),
         enabled = enabled,
         interactionSource = interactionSource,
-        shape = MaterialTheme.shapes.small,
+        shape = buttonShape,
         elevation = ButtonDefaults.buttonElevation(
             defaultElevation = 0.dp,
             pressedElevation = 0.dp,
             disabledElevation = 0.dp,
         ),
-        border = if (secondary) BorderStroke(0.75.dp, colors.outlineVariant.copy(alpha = 0.8f)) else null,
+        border = if (secondary) BorderStroke(1.25.dp, colors.outlineVariant) else null,
         colors = if (secondary) {
             ButtonDefaults.filledTonalButtonColors(
-                containerColor = colors.secondaryContainer.copy(alpha = 0.85f),
+                containerColor = colors.secondaryContainer,
                 contentColor = colors.onSecondaryContainer,
             )
         } else {
@@ -356,7 +382,7 @@ internal fun WorkspaceButton(
                 contentColor = colors.onPrimary,
             )
         },
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 11.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 11.dp),
         content = content,
     )
 }

@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -45,6 +46,15 @@ import cn.weiguang.app.home.*
 import kotlin.math.*
 import kotlin.random.Random
 
+private val AmbientSakuraPetals = listOf(
+    Triple(0.10f, 0.12f, -26f),
+    Triple(0.88f, 0.09f, 32f),
+    Triple(0.92f, 0.36f, -18f),
+    Triple(0.08f, 0.52f, 24f),
+    Triple(0.84f, 0.72f, -34f),
+    Triple(0.18f, 0.84f, 20f),
+)
+
 @Composable
 fun KineticAuroraBackground(
     themeKey: String,
@@ -60,21 +70,23 @@ fun KineticAuroraBackground(
         animationSpec = infiniteRepeatable(tween(14000, easing = LinearEasing)),
         label = "auroraPhase"
     )
+    val bgBrush = remember {
+        Brush.verticalGradient(listOf(AuraColors.ScreenBg, Color(0xFFFFF1F7), AuraColors.ScreenBgBottom))
+    }
 
-    // Pre-allocate aurora glow shaders via drawWithCache and move layers on GPU with graphicsLayer
-    // instead of creating new RadialGradient Brush objects on every 60fps animation frame.
-    Box(modifier = modifier.background(AuraColors.ScreenBg)) {
+    // Dreamy sakura milk backdrop + cached bokeh glow + gentle floating petals (0 per-frame Brush allocations).
+    Box(modifier = modifier.background(bgBrush)) {
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .graphicsLayer {
-                    translationX = size.width * 0.11f * sin(phase)
-                    translationY = size.height * 0.035f * cos(phase * 0.8f)
+                    translationX = size.width * 0.10f * sin(phase)
+                    translationY = size.height * 0.03f * cos(phase * 0.8f)
                 }
                 .drawWithCache {
                     val brush = Brush.radialGradient(
-                        colors = listOf(accent.copy(alpha = 0.10f), accent.copy(alpha = 0.025f), Color.Transparent),
-                        center = Offset(size.width * 0.48f, size.height * 0.06f),
+                        colors = listOf(AuraColors.SakuraBright.copy(alpha = 0.13f), accent.copy(alpha = 0.04f), Color.Transparent),
+                        center = Offset(size.width * 0.46f, size.height * 0.08f),
                         radius = max(size.width, size.height) * 0.62f,
                     )
                     onDrawBehind { drawRect(brush = brush) }
@@ -84,18 +96,38 @@ fun KineticAuroraBackground(
             modifier = Modifier
                 .matchParentSize()
                 .graphicsLayer {
-                    translationX = size.width * 0.07f * cos(phase * 0.9f)
-                    translationY = size.height * 0.05f * sin(phase * 0.7f)
+                    translationX = size.width * 0.06f * cos(phase * 0.9f)
+                    translationY = size.height * 0.04f * sin(phase * 0.7f)
                 }
                 .drawWithCache {
                     val brush = Brush.radialGradient(
-                        colors = listOf(alt.copy(alpha = 0.07f), Color.Transparent),
-                        center = Offset(size.width * 0.86f, size.height * 0.86f),
-                        radius = max(size.width, size.height) * 0.50f,
+                        colors = listOf(alt.copy(alpha = 0.09f), AuraColors.SakuraPetal.copy(alpha = 0.06f), Color.Transparent),
+                        center = Offset(size.width * 0.85f, size.height * 0.84f),
+                        radius = max(size.width, size.height) * 0.52f,
                     )
                     onDrawBehind { drawRect(brush = brush) }
                 }
         )
+        Canvas(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    translationY = sin(phase) * 6.dp.toPx()
+                },
+        ) {
+            val petalSize = Size(11.dp.toPx(), 5.8.dp.toPx())
+            val half = Offset(5.5.dp.toPx(), 2.9.dp.toPx())
+            AmbientSakuraPetals.forEachIndexed { idx, (rx, ry, deg) ->
+                val c = Offset(size.width * rx, size.height * ry)
+                rotate(deg, c) {
+                    drawOval(
+                        color = if (idx % 2 == 0) AuraColors.SakuraPetal.copy(alpha = 0.36f) else AuraColors.SakuraBright.copy(alpha = 0.16f),
+                        topLeft = c - half,
+                        size = petalSize,
+                    )
+                }
+            }
+        }
     }
 }
 

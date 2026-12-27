@@ -672,7 +672,7 @@ internal fun AuraDeepLinkActionRow(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(accent.copy(alpha = 0.14f))
-                    .border(0.8.dp, accent.copy(alpha = 0.42f), CircleShape)
+                    .border(1.2.dp, accent.copy(alpha = 0.45f), CircleShape)
                     .clickable {
                         onToast(
                             AuraDeepLinks.openAmapNavigation(
@@ -684,7 +684,7 @@ internal fun AuraDeepLinkActionRow(
                             )
                         )
                     }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 13.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
@@ -696,7 +696,7 @@ internal fun AuraDeepLinkActionRow(
             modifier = Modifier
                 .clip(CircleShape)
                 .background(AuraColors.Tint)
-                .border(0.8.dp, AuraColors.HairlineStrong, CircleShape)
+                .border(1.2.dp, AuraColors.HairlineStrong, CircleShape)
                 .clickable {
                     onToast(
                         AuraDeepLinks.openNativeCalendarInsert(
@@ -710,26 +710,26 @@ internal fun AuraDeepLinkActionRow(
                         )
                     )
                 }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 13.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Icon(Icons.Outlined.EditCalendar, null, tint = AuraColors.TextPrimary, modifier = Modifier.size(14.dp))
-            Text("写入系统日历", color = AuraColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Icon(Icons.Outlined.EditCalendar, null, tint = AuraColors.Rose, modifier = Modifier.size(14.dp))
+            Text("写入系统日历", color = AuraColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
         customLinks.forEach { link ->
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(AuraColors.CardSolidTop)
-                    .border(0.8.dp, AuraColors.Hairline, CircleShape)
+                    .border(1.2.dp, AuraColors.Hairline, CircleShape)
                     .clickable { onToast(AuraDeepLinks.openDeepLink(context, link, card, targetName.orEmpty())) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 13.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Icon(Icons.Outlined.OpenInNew, null, tint = AuraColors.Travel, modifier = Modifier.size(14.dp))
-                Text(link.label.ifBlank { "快捷直达" }, color = AuraColors.Travel, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(link.label.ifBlank { "快捷直达" }, color = AuraColors.Travel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

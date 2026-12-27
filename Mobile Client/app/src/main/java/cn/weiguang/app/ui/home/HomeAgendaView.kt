@@ -22,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -77,12 +78,20 @@ internal fun LazyListScope.homeAgendaItems(
     if (first != null) {
         item(key = "agenda-focus-${first.card.id}", contentType = "focus-card") {
             val accent = AuraColors.Rose
-            val shape = remember { RoundedCornerShape(24.dp) }
+            val shape = remember { RoundedCornerShape(26.dp) }
             val focusBrush = remember { Brush.linearGradient(listOf(AuraColors.CardNowTop, AuraColors.CardNowBottom)) }
             Column(
-                Modifier.fillMaxWidth().clip(shape)
+                Modifier.fillMaxWidth()
+                    .shadow(
+                        elevation = 7.dp,
+                        shape = shape,
+                        clip = false,
+                        ambientColor = AuraColors.SakuraShadow,
+                        spotColor = AuraColors.SakuraShadow,
+                    )
+                    .clip(shape)
                     .background(focusBrush)
-                    .border(1.dp, AuraColors.HairlineStrong, shape)
+                    .border(1.5.dp, AuraColors.HairlineStrong, shape)
                     .clickable { onDetail(first.card) }
                     .padding(20.dp).testTag("home-focus"),
                 verticalArrangement = Arrangement.spacedBy(9.dp)

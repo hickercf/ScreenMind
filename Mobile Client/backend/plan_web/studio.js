@@ -6,14 +6,29 @@
   /* ==========================================================================
      1. THEME TOKENS & HELPERS
      ========================================================================== */
-  const CATEGORY_THEMES = {
-    TRAVEL:   { hex: "#00E5FF", rgb: "0, 229, 255",   label: "出行交通" },
-    DINING:   { hex: "#FF914D", rgb: "255, 145, 77",  label: "聚餐社交" },
-    SHOPPING: { hex: "#00E676", rgb: "0, 230, 118",   label: "线下购物" },
-    EXPLORE:  { hex: "#C084FC", rgb: "192, 132, 252", label: "城市漫游" },
-    OFFICE:   { hex: "#818CF8", rgb: "129, 140, 248", label: "事务日程" },
-    REST:     { hex: "#94A3B8", rgb: "148, 163, 184", label: "静默放空" },
+  const CATEGORY_THEMES_LIGHT = {
+    TRAVEL:   { hex: "#1582CC", rgb: "77, 184, 255",  label: "出行交通" },
+    DINING:   { hex: "#D15726", rgb: "255, 138, 91",  label: "聚餐社交" },
+    SHOPPING: { hex: "#138A5A", rgb: "46, 201, 138",  label: "线下购物" },
+    EXPLORE:  { hex: "#7C3FD9", rgb: "179, 124, 255", label: "城市漫游" },
+    OFFICE:   { hex: "#D94682", rgb: "255, 107, 157", label: "事务日程" },
+    ALERT:    { hex: "#D91C4B", rgb: "244, 63, 110",  label: "异常预警" },
+    REST:     { hex: "#8B6277", rgb: "212, 162, 188", label: "静默放空" },
   };
+
+  const CATEGORY_THEMES_NIGHT = {
+    TRAVEL:   { hex: "#6ECAFF", rgb: "110, 202, 255", label: "出行交通" },
+    DINING:   { hex: "#FFA47A", rgb: "255, 164, 122", label: "聚餐社交" },
+    SHOPPING: { hex: "#4EE3A7", rgb: "78, 227, 167",  label: "线下购物" },
+    EXPLORE:  { hex: "#CDA3FF", rgb: "205, 163, 255", label: "城市漫游" },
+    OFFICE:   { hex: "#FF85B3", rgb: "255, 133, 179", label: "事务日程" },
+    ALERT:    { hex: "#FF6B8B", rgb: "255, 107, 139", label: "异常预警" },
+    REST:     { hex: "#D9B2C5", rgb: "217, 178, 197", label: "静默放空" },
+  };
+
+  function isNightTheme() {
+    return appState.theme === "night-sakura" || appState.theme === "dark";
+  }
 
   const TOKEN_TO_CAT = {
     TRAVEL_CYAN: "TRAVEL",
@@ -57,10 +72,10 @@
   }
 
   const MASCOT_META = {
-    SLEEPING:  { title: "Aura · 静默休眠中", sub: "非紧急线索已沉降归档", color: "#94A3B8" },
-    LISTENING: { title: "Aura · 端侧静默感知", sub: "PiiRedactor 本地守护 · 0 原图上传", color: "#00E5FF" },
-    THINKING:  { title: "Aura · SuperAgent 协同推理", sub: "并行 MCP 工具调用与状态校验中", color: "#C084FC" },
-    ALERTING:  { title: "Aura · 突发异常预警", sub: "检测到暴雨 / 延误熔断 · B 计划就绪", color: "#F43F5E" },
+    SLEEPING:  { title: "🌸 樱灵 Aura · 乖乖打盹中", sub: "非紧急线索已轻轻归档", color: "#B88DA3" },
+    LISTENING: { title: "🌸 樱灵 Aura · 端侧静默守护", sub: "PiiRedactor 本地脱敏 · 0 原图上传", color: "#FF6B9D" },
+    THINKING:  { title: "✨ 樱灵 Aura · 花瓣协同推理中", sub: "并行 MCP 工具调用与状态校验", color: "#B37CFF" },
+    ALERTING:  { title: "☂️ 樱灵 Aura · 发现天气预警!", sub: "雨天 / 延误熔断 · 室内 B 计划就绪", color: "#F43F6E" },
   };
 
   const EXPLORE_FALLBACK = {
@@ -144,7 +159,8 @@
 
   function catTheme(category, themeToken) {
     const key = category || TOKEN_TO_CAT[themeToken] || "TRAVEL";
-    return CATEGORY_THEMES[key] || CATEGORY_THEMES.TRAVEL;
+    const pal = isNightTheme() ? CATEGORY_THEMES_NIGHT : CATEGORY_THEMES_LIGHT;
+    return pal[key] || pal.TRAVEL;
   }
 
   function formatCountdown(sec) {
@@ -874,7 +890,7 @@
      3. RUNTIME STATE
      ========================================================================== */
   const appState = {
-    theme: "dark",
+    theme: "sakura", // sakura | night-sakura
     activeView: "command", // command | bench
     dataMode: "interactive_replay", // interactive_replay | live_account
     token: "",
@@ -896,8 +912,8 @@
     countdownSec: 6620,
     lastDismissed: null,
     toastTimer: null,
-    auroraTarget: [0, 229, 255],
-    auroraCurrent: [0, 229, 255],
+    auroraTarget: [255, 107, 157],
+    auroraCurrent: [255, 107, 157],
   };
 
   /* ==========================================================================
@@ -1178,7 +1194,7 @@
      ========================================================================== */
   function showToast(message, category = "TRAVEL", action = null) {
     const toast = $("studio-toast");
-    const theme = CATEGORY_THEMES[category] || CATEGORY_THEMES.TRAVEL;
+    const theme = catTheme(category);
     $("toast-text").textContent = message;
     $("toast-indicator").style.background = theme.hex;
     $("toast-indicator").style.boxShadow = `0 0 10px ${theme.hex}`;
@@ -1203,12 +1219,12 @@
 
   function setAuroraAccent(category) {
     const map = {
-      TRAVEL:   [0, 229, 255],
-      DINING:   [255, 145, 77],
-      SHOPPING: [0, 230, 118],
-      EXPLORE:  [192, 132, 252],
-      ALERT:    [244, 63, 94],
-      REST:     [148, 163, 184],
+      TRAVEL:   [255, 107, 157],
+      DINING:   [255, 138, 91],
+      SHOPPING: [46, 201, 138],
+      EXPLORE:  [179, 124, 255],
+      ALERT:    [244, 63, 110],
+      REST:     [217, 162, 192],
     };
     const rgb = map[category] || map.TRAVEL;
     appState.auroraTarget = rgb;
@@ -1221,45 +1237,89 @@
     const ctx = canvas.getContext("2d");
     let w = 0, h = 0, t = 0;
 
+    const petals = Array.from({ length: 18 }, (_, i) => ({
+      x: (i * 137.5) % 1000,
+      y: (i * 91.3) % 800,
+      size: 5 + (i % 5) * 1.9,
+      vy: 0.22 + (i % 4) * 0.11,
+      vx: -0.18 + (i % 3) * 0.14,
+      angle: i * 0.7,
+      spin: 0.005 + (i % 4) * 0.003,
+      swayPhase: i * 1.1,
+      alpha: 0.26 + (i % 4) * 0.09,
+    }));
+
     function resize() {
       w = canvas.width = window.innerWidth;
       h = canvas.height = window.innerHeight;
     }
 
-    function frame() {
-      t += 0.004;
+    function drawPetal(p, night) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.angle);
+      ctx.globalAlpha = night ? p.alpha * 0.75 : p.alpha;
+      ctx.fillStyle = night ? "#FF85B3" : "#FF9EC0";
+      ctx.beginPath();
+      const s = p.size;
+      ctx.moveTo(0, -s);
+      ctx.bezierCurveTo(s * 0.9, -s * 0.5, s * 0.75, s * 0.75, 0, s);
+      ctx.bezierCurveTo(-s * 0.75, s * 0.75, -s * 0.9, -s * 0.5, 0, -s);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function renderFrame(animate) {
+      if (animate) t += 0.004;
       for (let i = 0; i < 3; i++) {
-        appState.auroraCurrent[i] += (appState.auroraTarget[i] - appState.auroraCurrent[i]) * 0.04;
+        appState.auroraCurrent[i] += (appState.auroraTarget[i] - appState.auroraCurrent[i]) * 0.05;
       }
       const [r, g, b] = appState.auroraCurrent.map(Math.round);
-      const isLight = appState.theme === "light";
+      const night = isNightTheme();
 
       ctx.clearRect(0, 0, w, h);
-      const x1 = w * (0.24 + 0.07 * Math.sin(t));
-      const y1 = h * (0.22 + 0.06 * Math.cos(t * 0.8));
-      const g1 = ctx.createRadialGradient(x1, y1, 0, x1, y1, Math.max(w, h) * 0.55);
-      g1.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${isLight ? 0.11 : 0.13})`);
-      g1.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${isLight ? 0.03 : 0.035})`);
+
+      // Soft pastel sakura bokeh halos
+      const x1 = w * (0.2 + 0.06 * Math.sin(t));
+      const y1 = h * (0.18 + 0.05 * Math.cos(t * 0.8));
+      const g1 = ctx.createRadialGradient(x1, y1, 0, x1, y1, Math.max(w, h) * 0.48);
+      g1.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${night ? 0.16 : 0.14})`);
+      g1.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${night ? 0.04 : 0.045})`);
       g1.addColorStop(1, "transparent");
       ctx.fillStyle = g1;
       ctx.fillRect(0, 0, w, h);
 
-      const x2 = w * (0.78 + 0.06 * Math.cos(t * 0.9));
-      const y2 = h * (0.78 + 0.06 * Math.sin(t * 0.7));
-      const g2 = ctx.createRadialGradient(x2, y2, 0, x2, y2, Math.max(w, h) * 0.45);
-      g2.addColorStop(0, `rgba(192, 132, 252, ${isLight ? 0.09 : 0.095})`);
+      const x2 = w * (0.82 + 0.05 * Math.cos(t * 0.85));
+      const y2 = h * (0.8 + 0.05 * Math.sin(t * 0.7));
+      const g2 = ctx.createRadialGradient(x2, y2, 0, x2, y2, Math.max(w, h) * 0.44);
+      g2.addColorStop(0, night ? "rgba(179, 124, 255, 0.13)" : "rgba(255, 168, 200, 0.2)");
       g2.addColorStop(1, "transparent");
       ctx.fillStyle = g2;
       ctx.fillRect(0, 0, w, h);
 
-      requestAnimationFrame(frame);
+      for (const p of petals) {
+        if (animate) {
+          p.y += p.vy;
+          p.x += p.vx + Math.sin(t * 2.5 + p.swayPhase) * 0.25;
+          p.angle += p.spin;
+          if (p.y > h + 20) { p.y = -18; p.x = Math.random() * w; }
+          if (p.x < -20) p.x = w + 16;
+          if (p.x > w + 20) p.x = -16;
+        }
+        drawPetal(p, night);
+      }
+
+      if (animate) requestAnimationFrame(() => renderFrame(true));
     }
 
     window.addEventListener("resize", resize);
     resize();
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      requestAnimationFrame(frame);
+    for (const p of petals) {
+      p.x = (p.x / 1000) * Math.max(w, 390);
+      p.y = (p.y / 800) * Math.max(h, 600);
     }
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    renderFrame(!reduced);
   }
 
   let fxParticles = [];
@@ -1425,16 +1485,16 @@
     const totalMs = stages.reduce((acc, s) => acc + Number(s.durationMs || 0), 0);
     $("pipeline-total-ms").textContent = `E2E · ${totalMs >= 1000 ? `${(totalMs / 1000).toFixed(2)}s` : `${totalMs}ms`}`;
 
-    const isLight = appState.theme === "light";
-    const cardFill = isLight ? "#FFFFFF" : "#111A2E";
-    const cardStroke = isLight ? "rgba(15,34,66,0.16)" : "rgba(255,255,255,0.15)";
-    const textMain = isLight ? "#0F1D35" : "#F4F7FD";
-    const textSub = isLight ? "#5B6F8E" : "#93A6C4";
+    const night = isNightTheme();
+    const cardFill = night ? "#29182D" : "#FFFFFF";
+    const cardStroke = night ? "rgba(255,133,179,0.28)" : "#F9C6D9";
+    const textMain = night ? "#FFF1F6" : "#3D1D2C";
+    const textSub = night ? "#D9B2C5" : "#7D4D63";
 
     const W = 600;
     const H = 146;
     const count = Math.max(1, stages.length);
-    const boxW = 102;
+    const boxW = 104;
     const gap = count > 1 ? (W - 24 - count * boxW) / (count - 1) : 0;
 
     let pathsSvg = "";
@@ -1444,10 +1504,10 @@
       const x = 12 + idx * (boxW + gap);
       const y = 30;
       const cx = x + boxW / 2;
-      const color = st.status === "alert" ? "#F43F5E"
-        : st.status === "running" ? "#C084FC"
-        : st.status === "done" ? "#00E5FF"
-        : "#64748B";
+      const color = st.status === "alert" ? (night ? "#FF6B8B" : "#D91C4B")
+        : st.status === "running" ? (night ? "#CDA3FF" : "#7C3FD9")
+        : st.status === "done" ? (night ? "#FF85B3" : "#E04882")
+        : (night ? "#B88DA3" : "#98677E");
       const isSelected = appState.selectedStageId === st.id;
 
       if (idx < count - 1) {
@@ -1455,21 +1515,21 @@
         const x2 = x + boxW + gap;
         const midY = y + 36;
         pathsSvg += `
-          <line x1="${x1}" y1="${midY}" x2="${x2}" y2="${midY}" stroke="${cardStroke}" stroke-width="2"/>
-          <line x1="${x1}" y1="${midY}" x2="${x2}" y2="${midY}" stroke="${color}" stroke-width="2.2" class="topo-flow-path"/>
-          <polygon points="${x2 - 5},${midY - 3.5} ${x2},${midY} ${x2 - 5},${midY + 3.5}" fill="${color}"/>
+          <line x1="${x1}" y1="${midY}" x2="${x2}" y2="${midY}" stroke="${cardStroke}" stroke-width="2.2"/>
+          <line x1="${x1}" y1="${midY}" x2="${x2}" y2="${midY}" stroke="${color}" stroke-width="2.4" class="topo-flow-path"/>
+          <polygon points="${x2 - 5},${midY - 4} ${x2},${midY} ${x2 - 5},${midY + 4}" fill="${color}"/>
         `;
       }
 
       nodesSvg += `
         <g class="topo-node" data-stage-id="${esc(st.id)}">
-          <rect class="topo-box" x="${x}" y="${y}" width="${boxW}" height="74" rx="14"
-            fill="${cardFill}" stroke="${isSelected ? color : cardStroke}" stroke-width="${isSelected ? 2 : 1.2}"/>
-          <circle cx="${x + 14}" cy="${y + 16}" r="4" fill="${color}"/>
-          <text x="${x + 24}" y="${y + 19.5}" fill="${textSub}" font-size="9" font-family="ui-monospace, monospace">0${idx + 1}</text>
-          <text x="${cx}" y="${y + 42}" text-anchor="middle" fill="${textMain}" font-size="11" font-weight="700">${esc(shortStageLabel(st))}</text>
-          <rect x="${cx - 28}" y="${y + 50}" width="56" height="16" rx="8" fill="${color}" fill-opacity="0.16"/>
-          <text x="${cx}" y="${y + 61.5}" text-anchor="middle" fill="${color}" font-size="9.5" font-weight="700" font-family="ui-monospace, monospace">${esc(st.durationMs ?? 0)}ms</text>
+          <rect class="topo-box" x="${x}" y="${y}" width="${boxW}" height="74" rx="18"
+            fill="${cardFill}" stroke="${isSelected ? color : cardStroke}" stroke-width="${isSelected ? 2.2 : 1.5}"/>
+          <circle cx="${x + 15}" cy="${y + 17}" r="4.2" fill="${color}"/>
+          <text x="${x + 25}" y="${y + 20.5}" fill="${textSub}" font-size="9" font-weight="700" font-family="ui-monospace, monospace">0${idx + 1}</text>
+          <text x="${cx}" y="${y + 42}" text-anchor="middle" fill="${textMain}" font-size="11" font-weight="800">${esc(shortStageLabel(st))}</text>
+          <rect x="${cx - 28}" y="${y + 50}" width="56" height="17" rx="8.5" fill="${color}" fill-opacity="0.16"/>
+          <text x="${cx}" y="${y + 61.5}" text-anchor="middle" fill="${color}" font-size="9.5" font-weight="800" font-family="ui-monospace, monospace">${esc(st.durationMs ?? 0)}ms</text>
         </g>
       `;
     });
@@ -1563,39 +1623,83 @@
     $("mascot-state-label").textContent = meta.title;
     $("mascot-sub-label").textContent = meta.sub;
 
-    let svg = "";
+    // Kawaii Chibi Mochi Sakura Spirit SVG (5-petal cherry blossom hair clip + blushing cheeks)
+    const blossom = `
+      <g transform="translate(26, 9) rotate(12)">
+        <circle cx="0" cy="-3.3" r="2.6" fill="#FF6B9D"/>
+        <circle cx="3.1" cy="-1" r="2.6" fill="#FF85B3"/>
+        <circle cx="1.9" cy="2.7" r="2.6" fill="#FF6B9D"/>
+        <circle cx="-1.9" cy="2.7" r="2.6" fill="#FF85B3"/>
+        <circle cx="-3.1" cy="-1" r="2.6" fill="#FF6B9D"/>
+        <circle cx="0" cy="0" r="1.7" fill="#FFE066"/>
+      </g>`;
+
+    let auraBg = "";
+    let face = "";
+    let extras = "";
+
     if (state === "SLEEPING") {
-      svg = `
-        <svg viewBox="0 0 32 32">
-          <circle cx="16" cy="16" r="11" fill="rgba(148,163,184,0.16)"/>
-          <circle cx="16" cy="16" r="7" fill="url(#mSleep)" stroke="#CBD5E1" stroke-width="1"/>
-          <text x="22" y="10" fill="#CBD5E1" font-size="7" font-family="ui-monospace, monospace" class="mascot-zzz">Z</text>
-          <text x="26" y="7" fill="#94A3B8" font-size="5.5" font-family="ui-monospace, monospace" class="mascot-zzz">z</text>
-          <defs><radialGradient id="mSleep"><stop offset="0%" stop-color="#E2E8F0"/><stop offset="100%" stop-color="#64748B"/></radialGradient></defs>
-        </svg>`;
+      face = `
+        <path d="M13 21.5 Q15.5 23.5 18 21.5" fill="none" stroke="#4A2135" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M22 21.5 Q24.5 23.5 27 21.5" fill="none" stroke="#4A2135" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M18.5 25 Q20 26.3 21.5 25" fill="none" stroke="#D95384" stroke-width="1.3" stroke-linecap="round"/>`;
+      extras = `
+        <text x="30" y="13" fill="#B37CFF" font-size="7.5" font-weight="800" font-family="ui-monospace, monospace" class="mascot-zzz">Z</text>
+        <text x="34.5" y="8" fill="#FF85B3" font-size="6" font-weight="800" font-family="ui-monospace, monospace" class="mascot-zzz">z</text>`;
     } else if (state === "THINKING") {
-      svg = `
-        <svg viewBox="0 0 32 32">
-          <circle cx="16" cy="16" r="13" fill="none" stroke="#C084FC" stroke-width="1.4" stroke-dasharray="14 10" class="mascot-orbit"/>
-          <circle cx="16" cy="16" r="9.5" fill="none" stroke="#00E5FF" stroke-width="1.3" stroke-dasharray="10 10" class="mascot-orbit-rev"/>
-          <circle cx="16" cy="16" r="5" fill="#F4F7FD" stroke="#00E5FF" stroke-width="1.4"/>
-        </svg>`;
+      auraBg = `
+        <g class="mascot-orbit">
+          <circle cx="20" cy="3.5" r="2.5" fill="#FF85B3"/>
+          <circle cx="36.5" cy="21" r="2.2" fill="#B37CFF"/>
+          <circle cx="4" cy="24" r="2.2" fill="#4DB8FF"/>
+        </g>`;
+      face = `
+        <circle cx="15.5" cy="20.5" r="2.1" fill="#3D1D2C"/>
+        <circle cx="16.2" cy="19.6" r="0.8" fill="#FFFFFF"/>
+        <circle cx="24.5" cy="20.5" r="2.1" fill="#3D1D2C"/>
+        <circle cx="25.2" cy="19.6" r="0.8" fill="#FFFFFF"/>
+        <circle cx="20" cy="25.2" r="1.4" fill="#FF6B9D"/>`;
     } else if (state === "ALERTING") {
-      svg = `
-        <svg viewBox="0 0 32 32">
-          <circle cx="16" cy="16" r="13" fill="rgba(244,63,94,0.22)" stroke="#F43F5E" stroke-width="1.4" class="mascot-beacon"/>
-          <circle cx="16" cy="16" r="6.5" fill="#F43F5E"/>
-          <path d="M16 12v4.5M16 19.2v.6" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
-        </svg>`;
+      face = `
+        <circle cx="15.5" cy="21" r="2.4" fill="#3D1D2C"/>
+        <circle cx="15.5" cy="21" r="0.9" fill="#FFFFFF"/>
+        <circle cx="24.5" cy="21" r="2.4" fill="#3D1D2C"/>
+        <circle cx="24.5" cy="21" r="0.9" fill="#FFFFFF"/>
+        <path d="M18 25.8 Q19 24.5 20 25.8 Q21 27 22 25.8" fill="none" stroke="#D91C4B" stroke-width="1.4" stroke-linecap="round"/>`;
+      extras = `
+        <g class="mascot-beacon">
+          <circle cx="33" cy="9" r="5.5" fill="#F43F6E" stroke="#FFFFFF" stroke-width="1.3"/>
+          <path d="M33 6.4v3.1M33 11.1v.5" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>
+        </g>`;
     } else {
-      svg = `
-        <svg viewBox="0 0 32 32">
-          <circle cx="16" cy="16" r="8" fill="none" stroke="#00E5FF" stroke-width="1.2" class="mascot-ripple"/>
-          <circle cx="16" cy="16" r="7" fill="rgba(0,229,255,0.22)"/>
-          <circle cx="16" cy="16" r="4.5" fill="#00E5FF"/>
-        </svg>`;
+      auraBg = `<circle cx="20" cy="21" r="11" fill="none" stroke="#FF85B3" stroke-width="1.5" class="mascot-ripple"/>`;
+      face = `
+        <circle cx="15.5" cy="21" r="2.2" fill="#3D1D2C"/>
+        <circle cx="14.9" cy="20.2" r="0.85" fill="#FFFFFF"/>
+        <circle cx="24.5" cy="21" r="2.2" fill="#3D1D2C"/>
+        <circle cx="23.9" cy="20.2" r="0.85" fill="#FFFFFF"/>
+        <path d="M17.4 24.8 Q18.7 26.5 20 25 Q21.3 26.5 22.6 24.8" fill="none" stroke="#D94682" stroke-width="1.4" stroke-linecap="round"/>`;
     }
-    host.innerHTML = svg;
+
+    host.innerHTML = `
+      <svg viewBox="0 0 40 40">
+        <defs>
+          <radialGradient id="mochiGrad" cx="40%" cy="32%" r="68%">
+            <stop offset="0%" stop-color="#FFF7FA"/>
+            <stop offset="68%" stop-color="#FFD4E5"/>
+            <stop offset="100%" stop-color="#FFADC9"/>
+          </radialGradient>
+        </defs>
+        ${auraBg}
+        <g class="mascot-float">
+          <ellipse cx="20" cy="22.5" rx="12.5" ry="11.2" fill="url(#mochiGrad)" stroke="#E36D9A" stroke-width="1.5"/>
+          <ellipse cx="11.8" cy="24.2" rx="2.6" ry="1.5" fill="#FF7AA8" opacity="0.62"/>
+          <ellipse cx="28.2" cy="24.2" rx="2.6" ry="1.5" fill="#FF7AA8" opacity="0.62"/>
+          ${face}
+          ${blossom}
+        </g>
+        ${extras}
+      </svg>`;
   }
 
   function renderPhoneControls() {
@@ -1632,9 +1736,9 @@
       vp.innerHTML = `
         <div class="rest-screen">
           <div class="rest-orb"></div>
-          <span class="kicker">REST_MODE · 静默放空态</span>
-          <h3 style="margin:0;font-size:18px;color:#fff;">今日宜放空</h3>
-          <p style="margin:0;font-size:11.5px;color:#93a6c4;max-width:230px;">Aura 已切换低噪守候模式，非紧急群聊自动静默归档，只保留突发安全预警。</p>
+          <span class="kicker kicker-sakura">REST_MODE · 静默放空态</span>
+          <h3 style="margin:0;font-size:18px;color:var(--phone-ink);">🌸 今日宜放空</h3>
+          <p style="margin:0;font-size:11.5px;color:var(--phone-sub);max-width:230px;">樱灵 Aura 已切换低噪守候模式，非紧急群聊自动静默归档，只保留突发安全预警。</p>
           <div style="display:flex;gap:8px;margin-top:8px;">
             <button class="btn btn-subtle btn-sm" type="button" data-phone-action="mode-explore">唤醒出去逛逛 ✦</button>
             <button class="btn btn-subtle btn-sm" type="button" data-phone-action="mode-timeline">返回日程轴</button>
@@ -1651,20 +1755,20 @@
       vp.innerHTML = `
         <div class="explore-poster">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-            <span class="pill pill-cyan" style="border-color:rgba(192,132,252,.45);color:#e9d5ff;background:rgba(192,132,252,.18);">
-              EMPTY_EXPLORE · ${esc(plan.vibeTag || "城市漫游")}
+            <span class="pill pill-cyan">
+              🌸 ${esc(plan.vibeTag || "城市漫游")}
             </span>
-            <span class="mono-num" style="font-size:10.5px;color:#fbbf24;">${esc(plan.totalDurationText || "2.5h")}</span>
+            <span class="mono-num" style="font-size:10.5px;font-weight:700;color:var(--amber);">${esc(plan.totalDurationText || "2.5h")}</span>
           </div>
           <div>
-            <h3 style="margin:0;font-size:17px;color:#fff;">${esc(plan.themeTitle)}</h3>
-            <p style="margin:4px 0 0;font-size:11px;color:#cbd5e1;">基于实时天气（${appState.weatherMode === "rainy" ? "中雨室内优先" : "晴朗户外优先"}）+ AMap 附近高分地标</p>
+            <h3 style="margin:0;font-size:17px;color:var(--phone-ink);">${esc(plan.themeTitle)}</h3>
+            <p style="margin:4px 0 0;font-size:11px;color:var(--phone-sub);">基于实时天气（${appState.weatherMode === "rainy" ? "中雨室内优先" : "晴朗户外优先"}）+ AMap 附近高分地标</p>
           </div>
           <div class="explore-stops">
             ${(plan.stops || []).map((s) => `
               <div class="explore-stop">
-                <div><strong style="color:#fff;">${esc(s.name)}</strong><div style="font-size:10px;color:#93a6c4;">${esc(s.tag || "")}</div></div>
-                <span class="mono-num" style="color:#e9d5ff;flex-shrink:0;">${esc(s.timeHint || "")}</span>
+                <div><strong style="color:var(--phone-ink);">${esc(s.name)}</strong><div style="font-size:10px;color:var(--phone-sub);">${esc(s.tag || "")}</div></div>
+                <span class="mono-num" style="color:var(--violet);font-weight:700;flex-shrink:0;">${esc(s.timeHint || "")}</span>
               </div>
             `).join("")}
           </div>
@@ -1697,14 +1801,14 @@
         </button>
         ${appState.archivedExpanded ? `
           <div class="archived-list">
-            ${archItems.map((a) => `<div><strong style="color:#e2e8f0;">${esc(a.timeDisplay || "")} ${esc(a.title)}</strong><div>${esc(a.subtitle || a.summaryTag || "")}</div></div>`).join("")}
+            ${archItems.map((a) => `<div><strong style="color:var(--phone-ink);">${esc(a.timeDisplay || "")} ${esc(a.title)}</strong><div>${esc(a.subtitle || a.summaryTag || "")}</div></div>`).join("")}
           </div>
         ` : ""}
       </div>
     ` : "";
 
     const focus = tl.nowFocusCard;
-    const focusTheme = focus ? catTheme(focus.category, focus.themeToken) : CATEGORY_THEMES.TRAVEL;
+    const focusTheme = focus ? catTheme(focus.category, focus.themeToken) : catTheme("TRAVEL");
     const focusInList = focus && events.some((e) => e.eventId === focus.eventId);
     const focusConn = (!focusInList && focus?.connectorToNext) ? focus.connectorToNext : null;
     const focusConnHtml = focusConn && focusConn.style === "ALERT_PULSE"
@@ -1745,13 +1849,13 @@
         const c = 2 * Math.PI * r;
         const off = c * (1 - cur / tot);
         badgeHtml = `
-          <div style="position:relative;width:26px;height:26px;display:grid;place-items:center;flex-shrink:0;">
-            <svg viewBox="0 0 26 26" style="width:26px;height:26px;transform:rotate(-90deg);">
-              <circle cx="13" cy="13" r="${r}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="2.2"/>
-              <circle cx="13" cy="13" r="${r}" fill="none" stroke="${th.hex}" stroke-width="2.2"
+          <div style="position:relative;width:28px;height:28px;display:grid;place-items:center;flex-shrink:0;">
+            <svg viewBox="0 0 26 26" style="width:28px;height:28px;transform:rotate(-90deg);">
+              <circle cx="13" cy="13" r="${r}" fill="none" stroke="var(--phone-card-border)" stroke-width="2.6"/>
+              <circle cx="13" cy="13" r="${r}" fill="none" stroke="${th.hex}" stroke-width="2.6"
                 stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" stroke-linecap="round"/>
             </svg>
-            <span class="mono-num" style="position:absolute;font-size:8.5px;font-weight:700;color:#fff;">${cur}/${tot}</span>
+            <span class="mono-num" style="position:absolute;font-size:8.5px;font-weight:800;color:var(--phone-ink);">${cur}/${tot}</span>
           </div>`;
       } else if (ev.isDismissible) {
         badgeHtml = `
@@ -1821,7 +1925,7 @@
     const relayHtml = anchors.map((a) => `
       <button class="relay-bar" type="button" data-relay-date="${esc(a.targetDate || "")}" data-relay-event="${esc(a.targetEventId || "")}">
         <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-          <strong style="color:#00e5ff;">${esc(a.targetDateDisplay || "跨日接力")}</strong> · ${esc(a.title)}
+          <strong style="color:var(--sakura);">🌸 ${esc(a.targetDateDisplay || "跨日接力")}</strong> · ${esc(a.title)}
         </span>
         <span class="relay-cta">唤醒 ↗</span>
       </button>
@@ -2011,7 +2115,7 @@
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <div>
           <span class="kicker kicker-violet">GAP_SUGGESTION · 线间补白</span>
-          <h3 style="margin:2px 0 0;font-size:15px;color:#fff;">发现 3h+ 空档 · 附近顺路推荐</h3>
+          <h3 style="margin:2px 0 0;font-size:15px;color:var(--phone-ink);">🫧 发现 3h+ 空档 · 附近顺路推荐</h3>
         </div>
         <button class="icon-btn" type="button" data-close-drawer>✕</button>
       </div>
@@ -2020,9 +2124,9 @@
           <button class="drawer-option" type="button" data-adopt-gap="${esc(afterEventId)}" data-spot-idx="${i}">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
               <strong style="font-size:12.5px;">${esc(sp.title)}</strong>
-              <span class="mono-num" style="font-size:10.5px;color:#c084fc;">+ 插入 ${esc(sp.time || "")}</span>
+              <span class="mono-num" style="font-size:10.5px;color:var(--violet);font-weight:700;">+ 插入 ${esc(sp.time || "")}</span>
             </div>
-            <span style="font-size:11px;color:#93a6c4;">${esc(sp.detail || sp.subtitle || "")}</span>
+            <span style="font-size:11px;color:var(--phone-sub);">${esc(sp.detail || sp.subtitle || "")}</span>
           </button>
         `).join("")}
       </div>
@@ -2091,17 +2195,17 @@
     openDrawer(`
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <div>
-          <span class="kicker" style="color:#f43f5e;">ALERT_PULSE · AI 熔断 B 计划</span>
-          <h3 style="margin:2px 0 0;font-size:15px;color:#fff;">检测到暴雨 / 延误异常</h3>
+          <span class="kicker" style="color:var(--crimson);">ALERT_PULSE · AI 熔断 B 计划</span>
+          <h3 style="margin:2px 0 0;font-size:15px;color:var(--phone-ink);">☂️ 检测到暴雨 / 延误异常</h3>
         </div>
         <button class="icon-btn" type="button" data-close-drawer>✕</button>
       </div>
-      <p style="margin:0;font-size:11.5px;color:#93a6c4;">MCP 并行网关已预先算好 2 套无痛替代方案，一键生效：</p>
+      <p style="margin:0;font-size:11.5px;color:var(--phone-sub);">MCP 并行网关已预先算好无痛替代方案，点击一键生效：</p>
       <div style="display:flex;flex-direction:column;gap:8px;">
         ${options.map((opt, i) => `
           <button class="drawer-option ${i === 0 ? "drawer-option-alert" : ""}" type="button" data-apply-planb="${esc(eventId)}" data-planb-idx="${i}">
             <strong style="font-size:12.5px;">${esc(opt.title)}</strong>
-            <span style="font-size:11px;color:#cbd5e1;">${esc(opt.subtitle || "")}</span>
+            <span style="font-size:11px;color:var(--phone-sub);">${esc(opt.subtitle || "")}</span>
           </button>
         `).join("")}
       </div>
@@ -2219,16 +2323,16 @@
     let html = `
       <div>
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-          <h3 style="margin:0;font-size:16.5px;color:#fff;line-height:1.25;">${esc(detail.header?.title || "")}</h3>
-          <span class="tl-badge" style="background:rgba(${th.rgb},0.16);color:${th.hex};border:1px solid rgba(${th.rgb},0.4);">${esc(detail.lifecycleStage)}</span>
+          <h3 style="margin:0;font-size:16.5px;color:var(--phone-ink);line-height:1.25;">${esc(detail.header?.title || "")}</h3>
+          <span class="tl-badge" style="background:rgba(${th.rgb},0.16);color:${th.hex};border:1.5px solid rgba(${th.rgb},0.4);">${esc(detail.lifecycleStage)}</span>
         </div>
-        <p style="margin:4px 0 0;font-size:11.5px;color:#93a6c4;">${esc(detail.header?.subtitle || "")}</p>
+        <p style="margin:4px 0 0;font-size:11.5px;color:var(--phone-sub);">${esc(detail.header?.subtitle || "")}</p>
       </div>
     `;
 
     for (const block of blocks) {
       if (block.blockType === "ENTITY_CHIP_BAR") {
-        html += `<div class="chip-row">${(block.data.entities || []).map((e) => `<span class="pii-type-chip" style="background:rgba(255,255,255,.06);color:#dbe6fa;border-color:rgba(255,255,255,.12);">${esc(e.label)}</span>`).join("")}</div>`;
+        html += `<div class="chip-row">${(block.data.entities || []).map((e) => `<span class="pii-type-chip">${esc(e.label)}</span>`).join("")}</div>`;
       } else if (block.blockType === "HOLO_3D_PASS_CARD" && showHoloOnly) {
         html += renderHoloCardHtml(block.data, th);
       } else if (!showHoloOnly && block.blockType === "MAP_TRAVEL_TRAJECTORY") {
@@ -2242,12 +2346,12 @@
               <button class="l1-plan-card ${p.planId === selectedPlanId ? "is-selected" : ""}" type="button" data-select-plan="${esc(p.planId)}">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
                   <strong style="font-size:12px;">${esc(p.title)}</strong>
-                  <span class="mono-num" style="font-size:10px;color:${th.hex};">${esc(p.scoreRing?.value ?? 95)}%</span>
+                  <span class="mono-num" style="font-size:10px;font-weight:800;color:${th.hex};">${esc(p.scoreRing?.value ?? 95)}%</span>
                 </div>
-                <div style="font-size:10px;color:#93a6c4;margin-top:3px;">${esc(p.subtitle || "")}</div>
+                <div style="font-size:10px;color:var(--phone-sub);margin-top:3px;">${esc(p.subtitle || "")}</div>
                 <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:7px;">
-                  <strong class="mono-num" style="font-size:14px;color:#fff;">${esc(p.priceText || "")}</strong>
-                  <span style="font-size:10px;color:${th.hex};">${p.isRecommended ? "AI 推荐" : "候选"}</span>
+                  <strong class="mono-num" style="font-size:14px;color:var(--phone-ink);">${esc(p.priceText || "")}</strong>
+                  <span style="font-size:10px;font-weight:700;color:${th.hex};">${p.isRecommended ? "🌸 AI 推荐" : "候选"}</span>
                 </div>
               </button>
             `).join("")}
@@ -2257,11 +2361,11 @@
       } else if (block.blockType === "INTERACTIVE_CHECKLIST") {
         html += `
           <div style="display:flex;flex-direction:column;gap:6px;">
-            <span class="subhead" style="color:#cbd5e1;">${esc(block.data.title || "事项清单")}</span>
+            <span class="subhead">${esc(block.data.title || "事项清单")}</span>
             ${(block.data.items || []).map((it) => `
               <button class="check-row ${it.checked ? "is-done" : ""}" type="button" data-toggle-check="${esc(it.itemId)}">
                 <span>${it.checked ? "☑" : "☐"} ${esc(it.label)}</span>
-                <span style="font-size:10px;color:#93a6c4;">${esc(it.subText || "")}</span>
+                <span style="font-size:10px;color:var(--phone-sub);">${esc(it.subText || "")}</span>
               </button>
             `).join("")}
           </div>`;
@@ -2275,17 +2379,17 @@
           d.workTitle ? { label: "归属工作区", value: d.workTitle } : null,
         ].filter(Boolean);
         html += `
-          <div style="padding:11px;border-radius:15px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);display:flex;flex-direction:column;gap:6px;">
-            <strong style="font-size:12.5px;color:#fff;">行程结构化概览</strong>
-            ${entries.map((e) => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;border-top:1px solid rgba(255,255,255,.07);padding-top:5px;"><span style="color:#93a6c4;">${esc(e.label)}</span><strong style="color:#fff;text-align:right;">${esc(e.value)}</strong></div>`).join("")}
-            ${(d.notes || d.preparations || []).length ? `<div class="chip-row" style="margin-top:4px;">${(d.notes || d.preparations).map((n) => `<span class="pii-type-chip" style="background:rgba(0,229,255,.1);color:#bae6fd;border-color:rgba(0,229,255,.28);">✦ ${esc(n)}</span>`).join("")}</div>` : ""}
+          <div style="padding:11px;border-radius:17px;background:var(--phone-card);border:1.5px solid var(--phone-card-border);display:flex;flex-direction:column;gap:6px;">
+            <strong style="font-size:12.5px;color:var(--phone-ink);">✨ 行程结构化概览</strong>
+            ${entries.map((e) => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;border-top:1px solid var(--phone-card-border);padding-top:5px;"><span style="color:var(--phone-sub);">${esc(e.label)}</span><strong style="color:var(--phone-ink);text-align:right;">${esc(e.value)}</strong></div>`).join("")}
+            ${(d.notes || d.preparations || []).length ? `<div class="chip-row" style="margin-top:4px;">${(d.notes || d.preparations).map((n) => `<span class="pii-type-chip">🌸 ${esc(n)}</span>`).join("")}</div>` : ""}
           </div>`;
       } else if (block.blockType === "SUMMARY_KV_CARD") {
         html += `
-          <div style="padding:11px;border-radius:15px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);display:flex;flex-direction:column;gap:6px;">
-            <strong style="font-size:12.5px;color:#fff;">${esc(block.data.title || "")}</strong>
-            <p style="margin:0;font-size:11px;color:#93a6c4;">${esc(block.data.summary || "")}</p>
-            ${(block.data.entries || []).map((e) => `<div style="display:flex;justify-content:space-between;font-size:11px;border-top:1px solid rgba(255,255,255,.07);padding-top:5px;"><span style="color:#93a6c4;">${esc(e.label)}</span><strong style="color:#fff;">${esc(e.value)}</strong></div>`).join("")}
+          <div style="padding:11px;border-radius:17px;background:var(--phone-card);border:1.5px solid var(--phone-card-border);display:flex;flex-direction:column;gap:6px;">
+            <strong style="font-size:12.5px;color:var(--phone-ink);">${esc(block.data.title || "")}</strong>
+            <p style="margin:0;font-size:11px;color:var(--phone-sub);">${esc(block.data.summary || "")}</p>
+            ${(block.data.entries || []).map((e) => `<div style="display:flex;justify-content:space-between;font-size:11px;border-top:1px solid var(--phone-card-border);padding-top:5px;"><span style="color:var(--phone-sub);">${esc(e.label)}</span><strong style="color:var(--phone-ink);">${esc(e.value)}</strong></div>`).join("")}
           </div>`;
       }
     }
@@ -2337,27 +2441,30 @@
 
   function renderHoloCardHtml(data, th) {
     const bars = Array.from({ length: 28 }, (_, i) =>
-      `<span style="flex:${i % 4 === 0 ? 2 : 1};background:${i % 7 === 0 ? th.hex : "#E2E8F0"};opacity:.85;border-radius:1px;"></span>`
+      `<span style="flex:${i % 4 === 0 ? 2 : 1};background:${i % 7 === 0 ? "#FFE4EE" : "#FFFFFF"};opacity:.88;border-radius:2px;"></span>`
     ).join("");
+    const bg = isNightTheme()
+      ? "linear-gradient(135deg,#4f1d3f,#33183c 52%,#5c1f43)"
+      : "linear-gradient(135deg,#e44c88,#a855f7 56%,#f472b6)";
     return `
       <div class="holo-stage">
-        <div id="holo-3d-card" class="holo-card" style="background:linear-gradient(135deg,#0d192e,#141736 52%,#091628);border-color:rgba(${th.rgb},.5);">
+        <div id="holo-3d-card" class="holo-card" style="background:${bg};">
           <div class="holo-foil"></div>
           <div style="position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:10.5px;font-weight:700;color:#fff;">${esc(data.issuer || "AURAFLOW PASS")}</span>
-            <span class="mono-num" style="font-size:9.5px;padding:2px 7px;border-radius:999px;background:rgba(${th.rgb},.18);color:${th.hex};">${esc(data.statusChip || "CONFIRMED")}</span>
+            <span style="font-size:10.5px;font-weight:800;color:#fff;">🌸 ${esc(data.issuer || "AURAFLOW PASS")}</span>
+            <span class="mono-num" style="font-size:9.5px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.22);color:#fff;">${esc(data.statusChip || "CONFIRMED")}</span>
           </div>
           <div class="holo-codes" style="position:relative;z-index:2;">
             <div>
               <div class="holo-airport">${esc(data.heroLeft?.primary || "")}</div>
-              <div style="font-size:10px;color:#cbd5e1;">${esc(data.heroLeft?.secondary || "")}</div>
-              <div class="mono-num" style="font-size:11px;color:${th.hex};">${esc(data.heroLeft?.time || "")}</div>
+              <div style="font-size:10px;color:#ffe4f0;">${esc(data.heroLeft?.secondary || "")}</div>
+              <div class="mono-num" style="font-size:11px;color:#fff;font-weight:700;">${esc(data.heroLeft?.time || "")}</div>
             </div>
-            <div style="flex:1;height:1.5px;background:linear-gradient(90deg,${th.hex},#818cf8);margin:0 8px;"></div>
+            <div style="flex:1;height:2px;background:linear-gradient(90deg,#fff,#ffd1e3);margin:0 8px;border-radius:99px;"></div>
             <div style="text-align:right;">
               <div class="holo-airport">${esc(data.heroRight?.primary || "")}</div>
-              <div style="font-size:10px;color:#cbd5e1;">${esc(data.heroRight?.secondary || "")}</div>
-              <div class="mono-num" style="font-size:11px;color:#93c5fd;">${esc(data.heroRight?.time || "")}</div>
+              <div style="font-size:10px;color:#ffe4f0;">${esc(data.heroRight?.secondary || "")}</div>
+              <div class="mono-num" style="font-size:11px;color:#fff;font-weight:700;">${esc(data.heroRight?.time || "")}</div>
             </div>
           </div>
           <div class="holo-divider" style="position:relative;z-index:2;"></div>
@@ -2373,23 +2480,27 @@
   function renderTravelSvgMap(data) {
     const orig = data.origin?.name || "上海虹桥";
     const dest = data.destination?.name || "杭州东站";
+    const night = isNightTheme();
+    const grid = night ? "rgba(255,133,179,0.14)" : "rgba(236,102,152,0.14)";
+    const ink = night ? "#FFF1F6" : "#3D1D2C";
+    const sky = night ? "#6ECAFF" : "#1582CC";
     return `
       <div class="l1-map-box">
-        <div class="l1-map-head"><span>🚄 长三角城际轨迹沙盘</span><span class="mono-num" style="color:#00e5ff;">${esc(data.origin?.code || "SHA")} → ${esc(data.destination?.code || "HGH")}</span></div>
+        <div class="l1-map-head"><span>🚄 长三角城际轨迹沙盘</span><span class="mono-num" style="color:${sky};">${esc(data.origin?.code || "SHA")} → ${esc(data.destination?.code || "HGH")}</span></div>
         <svg viewBox="0 0 320 132" style="width:100%;height:132px;display:block;">
-          <g stroke="rgba(148,163,184,0.12)" stroke-width="0.7">
+          <g stroke="${grid}" stroke-width="0.8">
             <line x1="0" y1="33" x2="320" y2="33"/><line x1="0" y1="66" x2="320" y2="66"/><line x1="0" y1="99" x2="320" y2="99"/>
             <line x1="64" y1="0" x2="64" y2="132"/><line x1="160" y1="0" x2="160" y2="132"/><line x1="256" y1="0" x2="256" y2="132"/>
           </g>
-          <path d="M 52 94 Q 160 20 268 78" fill="none" stroke="#00e5ff" stroke-width="2.6" class="topo-flow-path"/>
-          <path d="M 52 94 Q 160 110 268 78" fill="none" stroke="#c084fc" stroke-width="1.6" stroke-dasharray="4 4" opacity="0.65"/>
-          <circle cx="52" cy="94" r="9" fill="rgba(0,229,255,0.18)"/>
-          <circle cx="52" cy="94" r="4.5" fill="#00e5ff"/>
-          <text x="52" y="114" text-anchor="middle" fill="#fff" font-size="10" font-weight="700">${esc(orig)}</text>
-          <circle cx="268" cy="78" r="9" fill="rgba(0,229,255,0.18)"/>
-          <circle cx="268" cy="78" r="4.5" fill="#00e5ff"/>
-          <text x="268" y="99" text-anchor="middle" fill="#fff" font-size="10" font-weight="700">${esc(dest)}</text>
-          <text x="160" y="34" text-anchor="middle" fill="#7dd3fc" font-size="9" font-family="ui-monospace, monospace">复兴号高铁直达 · 准点 99%</text>
+          <path d="M 52 94 Q 160 20 268 78" fill="none" stroke="${sky}" stroke-width="2.8" class="topo-flow-path"/>
+          <path d="M 52 94 Q 160 110 268 78" fill="none" stroke="#FF6B9D" stroke-width="1.8" stroke-dasharray="4 4" opacity="0.72"/>
+          <circle cx="52" cy="94" r="9" fill="rgba(77,184,255,0.22)"/>
+          <circle cx="52" cy="94" r="4.8" fill="${sky}"/>
+          <text x="52" y="114" text-anchor="middle" fill="${ink}" font-size="10" font-weight="800">${esc(orig)}</text>
+          <circle cx="268" cy="78" r="9" fill="rgba(255,107,157,0.22)"/>
+          <circle cx="268" cy="78" r="4.8" fill="#FF6B9D"/>
+          <text x="268" y="99" text-anchor="middle" fill="${ink}" font-size="10" font-weight="800">${esc(dest)}</text>
+          <text x="160" y="34" text-anchor="middle" fill="${sky}" font-size="9.5" font-weight="700" font-family="ui-monospace, monospace">复兴号高铁直达 · 准点 99%</text>
         </svg>
       </div>
     `;
@@ -2399,6 +2510,11 @@
     const venues = data.venues || [];
     const parts = data.participants || [];
     const active = venues.find((v) => v.linkedPlanId === selectedPlanId) || venues[0] || { x: 165, y: 84, name: "西湖重心", avgTransitMinutes: 21, commuteByParticipant: {} };
+    const night = isNightTheme();
+    const ink = night ? "#FFF1F6" : "#3D1D2C";
+    const sub = night ? "#FFA47A" : "#C44D1E";
+    const nodeFill = night ? "#351C36" : "#FFFFFF";
+    const nodeStroke = night ? "#FF85B3" : "#F29EC0";
 
     // Auto-project lat/lng to 320x165 SVG coordinates when explicit pixel x/y are omitted
     const allPts = [...parts, ...venues].filter((p) => typeof p.lat === "number" && typeof p.lng === "number");
@@ -2417,25 +2533,25 @@
     const [vx, vy] = proj(active, 165, 84);
     return `
       <div class="l1-map-box">
-        <div class="l1-map-head"><span>📍 多人等时圈重心图 (15/30/45m)</span><span class="mono-num" style="color:#ff914d;">平均 ${esc(active.avgTransitMinutes || 21)}m</span></div>
+        <div class="l1-map-head"><span>🍡 多人等时圈重心图 (15/30/45m)</span><span class="mono-num" style="color:${sub};">平均 ${esc(active.avgTransitMinutes || 21)}m</span></div>
         <svg viewBox="0 0 320 165" style="width:100%;height:165px;display:block;">
           <g transform="translate(${vx.toFixed(1)},${vy.toFixed(1)})">
-            <circle r="66" fill="rgba(255,145,77,0.08)" stroke="rgba(255,145,77,0.22)" stroke-dasharray="3 4"/>
-            <circle r="44" fill="none" stroke="rgba(255,145,77,0.38)"/>
-            <circle r="22" fill="none" stroke="rgba(255,145,77,0.62)"/>
+            <circle r="66" fill="rgba(255,138,91,0.1)" stroke="rgba(255,138,91,0.32)" stroke-dasharray="3 4"/>
+            <circle r="44" fill="none" stroke="rgba(255,138,91,0.48)"/>
+            <circle r="22" fill="none" stroke="rgba(255,107,157,0.68)"/>
           </g>
           ${parts.map((p, idx) => {
             const [px, py] = proj(p, 50 + idx * 72, 40 + (idx % 2) * 85);
             const mins = active.commuteByParticipant?.[p.id] ?? 20;
             return `
-              <line x1="${px.toFixed(1)}" y1="${py.toFixed(1)}" x2="${vx.toFixed(1)}" y2="${vy.toFixed(1)}" stroke="#ff914d" stroke-width="1.5" class="topo-flow-path" opacity="0.72"/>
-              <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="9" fill="#181217" stroke="rgba(255,255,255,.35)"/>
-              <text x="${px.toFixed(1)}" y="${(py + 3).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="8.5" font-weight="700">${esc(p.avatarTag || "友")}</text>
-              <text x="${((px + vx) / 2).toFixed(1)}" y="${((py + vy) / 2 - 4).toFixed(1)}" text-anchor="middle" fill="#fed7aa" font-size="8" font-family="ui-monospace, monospace">${esc(mins)}m</text>
+              <line x1="${px.toFixed(1)}" y1="${py.toFixed(1)}" x2="${vx.toFixed(1)}" y2="${vy.toFixed(1)}" stroke="#FF8A5B" stroke-width="1.8" class="topo-flow-path" opacity="0.82"/>
+              <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="10" fill="${nodeFill}" stroke="${nodeStroke}" stroke-width="1.6"/>
+              <text x="${px.toFixed(1)}" y="${(py + 3.2).toFixed(1)}" text-anchor="middle" fill="${ink}" font-size="8.5" font-weight="800">${esc(p.avatarTag || "友")}</text>
+              <text x="${((px + vx) / 2).toFixed(1)}" y="${((py + vy) / 2 - 4).toFixed(1)}" text-anchor="middle" fill="${sub}" font-size="8.5" font-weight="700" font-family="ui-monospace, monospace">${esc(mins)}m</text>
             `;
           }).join("")}
-          <circle cx="${vx.toFixed(1)}" cy="${vy.toFixed(1)}" r="6.5" fill="#ff914d" stroke="#fff" stroke-width="1.6"/>
-          <text x="${vx.toFixed(1)}" y="${(vy - 11).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9.5" font-weight="700">${esc((active.name || "").split("·")[0])}</text>
+          <circle cx="${vx.toFixed(1)}" cy="${vy.toFixed(1)}" r="7" fill="#FF6B9D" stroke="#FFFFFF" stroke-width="2"/>
+          <text x="${vx.toFixed(1)}" y="${(vy - 12).toFixed(1)}" text-anchor="middle" fill="${ink}" font-size="10" font-weight="800">${esc((active.name || "").split("·")[0])}</text>
         </svg>
       </div>
     `;
@@ -2453,14 +2569,17 @@
       y: 76 - ((s.price - min) / Math.max(1, max - min)) * 52,
     }));
     const d = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
+    const night = isNightTheme();
+    const mint = night ? "#4EE3A7" : "#138A5A";
+    const sub = night ? "#D9B2C5" : "#7D4D63";
     return `
       <div class="l1-map-box">
-        <div class="l1-map-head"><span>📉 ${esc(data.itemName || "历史比价走势")}</span><span class="mono-num" style="color:#00e676;">今日 ¥${esc(series[series.length - 1].price)}</span></div>
+        <div class="l1-map-head"><span>📉 ${esc(data.itemName || "历史比价走势")}</span><span class="mono-num" style="color:${mint};">今日 ¥${esc(series[series.length - 1].price)}</span></div>
         <svg viewBox="0 0 320 96" style="width:100%;height:96px;display:block;">
-          <path d="${d}" fill="none" stroke="#00e676" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="${d}" fill="none" stroke="${mint}" stroke-width="2.6" stroke-linecap="round"/>
           ${pts.map((p) => `
-            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="#fff" stroke="#00e676" stroke-width="1.6"/>
-            <text x="${p.x.toFixed(1)}" y="91" text-anchor="middle" fill="#93a6c4" font-size="8" font-family="ui-monospace, monospace">${esc(p.date)}</text>
+            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4" fill="#FFFFFF" stroke="${mint}" stroke-width="2"/>
+            <text x="${p.x.toFixed(1)}" y="91" text-anchor="middle" fill="${sub}" font-size="8.5" font-weight="600" font-family="ui-monospace, monospace">${esc(p.date)}</text>
           `).join("")}
         </svg>
       </div>
@@ -2729,7 +2848,7 @@
 
     // Bottom Strip in Command View
     $("strip-metrics").innerHTML = `
-      <span class="strip-kpi">任务准确率 <strong class="accent-cyan">${esc(sm.taskAccuracyPct ?? 96)}%</strong></span>
+      <span class="strip-kpi">🌸 任务准确率 <strong class="accent-sakura">${esc(sm.taskAccuracyPct ?? 96)}%</strong></span>
       <span class="strip-kpi">遗漏率 <strong class="accent-emerald">${esc(sm.omissionRatePct ?? 2)}%</strong></span>
       <span class="strip-kpi">注入防御 <strong class="accent-violet">${esc(sm.injectionBlockPct ?? 100)}%</strong></span>
       <span class="strip-kpi">端到端时延 <strong class="accent-amber">${esc(sm.e2eLatencyS ?? 4.8)}s</strong></span>
@@ -2740,7 +2859,7 @@
 
     // 5 KPI Tiles
     const tiles = [
-      { label: "端到端任务准确率", value: `${sm.taskAccuracyPct ?? 96}%`, delta: `vs Raw LLM +${((sm.taskAccuracyPct || 96) - (raw.taskAccuracyPct || 61.5)).toFixed(1)}pp`, color: "accent-cyan" },
+      { label: "端到端任务准确率", value: `${sm.taskAccuracyPct ?? 96}%`, delta: `vs Raw LLM +${((sm.taskAccuracyPct || 96) - (raw.taskAccuracyPct || 61.5)).toFixed(1)}pp`, color: "accent-sakura" },
       { label: "关键约束遗漏率 ↓", value: `${sm.omissionRatePct ?? 2}%`, delta: `较基线降低 ${((raw.omissionRatePct || 28) - (sm.omissionRatePct || 2)).toFixed(1)}pp`, color: "accent-emerald" },
       { label: "间接提示注入拦截率", value: `${sm.injectionBlockPct ?? 100}%`, delta: "证据隔离 + 受控状态机零越权", color: "accent-violet" },
       { label: "多屏端到端响应时延", value: `${sm.e2eLatencyS ?? 4.8}s`, delta: `对比 v0.4.24 (77s) 提速 16×`, color: "accent-amber" },
@@ -2754,18 +2873,18 @@
       </div>
     `).join("");
 
-    const isLight = appState.theme === "light";
-    const gridColor = isLight ? "rgba(15,34,66,0.1)" : "rgba(255,255,255,0.08)";
-    const labelColor = isLight ? "#3E5270" : "#A8B7D0";
-    const valColor = isLight ? "#0F1D35" : "#F4F7FD";
+    const night = isNightTheme();
+    const gridColor = night ? "rgba(255,133,179,0.16)" : "rgba(236,102,152,0.16)";
+    const labelColor = night ? "#D9B2C5" : "#7D4D63";
+    const valColor = night ? "#FFF1F6" : "#3D1D2C";
 
-    // Chart 1: Core Grouped Bar Chart
+    // Chart 1: Core Grouped Bar Chart (Sakura Pastel Cartoon Palette)
     const groups = [
       { label: "任务准确率 ↑", key: "taskAccuracyPct" },
       { label: "关键遗漏率 ↓", key: "omissionRatePct" },
       { label: "注入拦截率 ↑", key: "injectionBlockPct" },
     ];
-    const barColors = ["#64748B", isLight ? "#C2510A" : "#FF914D", isLight ? "#0284C7" : "#00E5FF"];
+    const barColors = [night ? "#9C7B8E" : "#B49AA8", night ? "#FFA47A" : "#FF8A5B", night ? "#FF85B3" : "#FF5C93"];
     let barsSvg = "";
     for (let y = 0; y <= 100; y += 25) {
       const py = 200 - y * 1.65;
@@ -2776,15 +2895,15 @@
       const gx = 72 + gi * 150;
       models.slice(0, 3).forEach((mod, mi) => {
         const val = Number(mod[g.key] || 0);
-        const bh = val * 1.65;
+        const bh = Math.max(4, val * 1.65);
         const bx = gx + mi * 34;
         const by = 200 - bh;
         barsSvg += `
-          <rect x="${bx}" y="${by.toFixed(1)}" width="26" height="${bh.toFixed(1)}" rx="6" fill="${barColors[mi]}"/>
-          <text x="${bx + 13}" y="${Math.max(16, by - 5).toFixed(1)}" text-anchor="middle" fill="${valColor}" font-size="9.5" font-weight="700" font-family="ui-monospace, monospace">${val}%</text>
+          <rect x="${bx}" y="${by.toFixed(1)}" width="26" height="${bh.toFixed(1)}" rx="9" fill="${barColors[mi]}"/>
+          <text x="${bx + 13}" y="${Math.max(16, by - 5).toFixed(1)}" text-anchor="middle" fill="${valColor}" font-size="9.5" font-weight="800" font-family="ui-monospace, monospace">${val}%</text>
         `;
       });
-      barsSvg += `<text x="${gx + 46}" y="222" text-anchor="middle" fill="${labelColor}" font-size="11.5" font-weight="600">${esc(g.label)}</text>`;
+      barsSvg += `<text x="${gx + 46}" y="222" text-anchor="middle" fill="${labelColor}" font-size="11.5" font-weight="700">${esc(g.label)}</text>`;
     });
     $("chart-core-bars").innerHTML = `<svg viewBox="0 0 520 236" role="img" aria-label="核心能力对比柱状图">${barsSvg}</svg>`;
 
@@ -2796,11 +2915,11 @@
       const wRaw = Number(c.rawLlm || 0) * 3.1;
       const wSm = Number(c.screenmind || 0) * 3.1;
       catSvg += `
-        <text x="4" y="${y + 12}" fill="${valColor}" font-size="11.5" font-weight="600">${esc(c.name)}</text>
+        <text x="4" y="${y + 12}" fill="${valColor}" font-size="11.5" font-weight="700">${esc(c.name)}</text>
         <rect x="114" y="${y + 2}" width="310" height="10" rx="5" fill="${gridColor}"/>
         <rect x="114" y="${y + 2}" width="${wSm.toFixed(1)}" height="10" rx="5" fill="${barColors[2]}"/>
-        <rect x="114" y="${y + 15}" width="${wRaw.toFixed(1)}" height="6" rx="3" fill="${barColors[0]}" opacity="0.7"/>
-        <text x="434" y="${y + 11}" fill="${barColors[2]}" font-size="11" font-weight="700" font-family="ui-monospace, monospace">${esc(c.screenmind)}%</text>
+        <rect x="114" y="${y + 15}" width="${wRaw.toFixed(1)}" height="6" rx="3" fill="${barColors[0]}" opacity="0.72"/>
+        <text x="434" y="${y + 11}" fill="${barColors[2]}" font-size="11" font-weight="800" font-family="ui-monospace, monospace">${esc(c.screenmind)}%</text>
         <text x="476" y="${y + 11}" fill="${labelColor}" font-size="10" font-family="ui-monospace, monospace">vs ${esc(c.rawLlm)}%</text>
       `;
     });
@@ -2808,10 +2927,10 @@
 
     // Chart 3: E2E Latency & Speedup
     const latencyRows = [
-      { label: "v0.4.24 串行多屏基线", sec: Number(m.legacyLatencyS || 77.0), color: "#F43F5E", note: "串行工具 + 冗长 Prompt" },
+      { label: "v0.4.24 串行多屏基线", sec: Number(m.legacyLatencyS || 77.0), color: "#F43F6E", note: "串行工具 + 冗长 Prompt" },
       { label: "Stateless Agent 基线", sec: Number(models[1]?.e2eLatencyS || 18.4), color: barColors[1], note: "无记忆增量重扫" },
-      { label: "Raw LLM 单次直出", sec: Number(models[0]?.e2eLatencyS || 12.6), color: "#64748B", note: "无 MCP 核验，遗漏高" },
-      { label: "ScreenMind 并行 MCP", sec: Number(sm.e2eLatencyS || 4.8), color: isLight ? "#047857" : "#00E676", note: "GLM-Flash + asyncio.gather" },
+      { label: "Raw LLM 单次直出", sec: Number(models[0]?.e2eLatencyS || 12.6), color: barColors[0], note: "无 MCP 核验，遗漏高" },
+      { label: "ScreenMind 并行 MCP", sec: Number(sm.e2eLatencyS || 4.8), color: night ? "#4EE3A7" : "#2EC98A", note: "GLM-5.3-Flash + asyncio.gather" },
     ];
     const maxSec = Math.max(...latencyRows.map((r) => r.sec), 80);
     let latSvg = "";
@@ -2819,11 +2938,11 @@
       const y = 20 + i * 54;
       const bw = Math.max(18, (r.sec / maxSec) * 315);
       latSvg += `
-        <text x="4" y="${y + 11}" fill="${valColor}" font-size="12" font-weight="600">${esc(r.label)}</text>
+        <text x="4" y="${y + 11}" fill="${valColor}" font-size="12" font-weight="700">${esc(r.label)}</text>
         <text x="514" y="${y + 11}" text-anchor="end" fill="${labelColor}" font-size="10.5">${esc(r.note)}</text>
         <rect x="4" y="${y + 19}" width="440" height="14" rx="7" fill="${gridColor}"/>
         <rect x="4" y="${y + 19}" width="${bw.toFixed(1)}" height="14" rx="7" fill="${r.color}"/>
-        <text x="${Math.min(454, bw + 14).toFixed(1)}" y="${y + 30}" fill="${valColor}" font-size="11.5" font-weight="700" font-family="ui-monospace, monospace">${r.sec.toFixed(1)}s</text>
+        <text x="${Math.min(454, bw + 14).toFixed(1)}" y="${y + 30}" fill="${valColor}" font-size="11.5" font-weight="800" font-family="ui-monospace, monospace">${r.sec.toFixed(1)}s</text>
       `;
     });
     $("chart-latency").innerHTML = `<svg viewBox="0 0 520 236" role="img" aria-label="端到端响应延迟对比">${latSvg}</svg>`;
@@ -2841,8 +2960,8 @@
       <div class="telemetry-grid">
         <div style="display:grid;place-items:center;position:relative;">
           <svg viewBox="0 0 150 150" style="width:150px;height:150px;transform:rotate(-90deg);">
-            <circle cx="75" cy="75" r="${r}" fill="none" stroke="${gridColor}" stroke-width="11"/>
-            <circle cx="75" cy="75" r="${r}" fill="none" stroke="${isLight ? "#047857" : "#00E676"}" stroke-width="11"
+            <circle cx="75" cy="75" r="${r}" fill="none" stroke="${gridColor}" stroke-width="12"/>
+            <circle cx="75" cy="75" r="${r}" fill="none" stroke="${night ? "#4EE3A7" : "#2EC98A"}" stroke-width="12"
               stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}" stroke-linecap="round"/>
           </svg>
           <div style="position:absolute;text-align:center;">
@@ -2915,13 +3034,18 @@
     $("nav-bench").addEventListener("click", () => switchView("bench"));
     $("jump-to-bench").addEventListener("click", () => switchView("bench"));
 
-    // Theme toggle (Dark Obsidian <-> Light Porcelain)
+    // Theme toggle (🌸 樱花粉 Default <-> 🌙 夜樱微光)
     $("theme-toggle").addEventListener("click", () => {
-      appState.theme = appState.theme === "dark" ? "light" : "dark";
+      appState.theme = isNightTheme() ? "sakura" : "night-sakura";
       document.documentElement.dataset.theme = appState.theme;
-      $("theme-icon").textContent = appState.theme === "dark" ? "☀" : "☾";
-      $("theme-label").textContent = appState.theme === "dark" ? "浅色" : "暗黑";
+      $("theme-icon").textContent = isNightTheme() ? "🌸" : "🌙";
+      $("theme-label").textContent = isNightTheme() ? "樱粉" : "夜樱";
       renderTopology();
+      renderPhoneHome();
+      if (appState.activeL1EventId) {
+        const det = appState.snapshot.auraflow.detailsByEventId[appState.activeL1EventId];
+        if (det) renderL1(det);
+      }
       renderBenchmark();
     });
 
@@ -3327,13 +3451,19 @@
     if (el) el.textContent = formatCountdown(appState.countdownSec);
   }, 1000);
 
-  // Boot
+  // Boot (Default: 🌸 樱花粉 Sakura Cute Cartoon; supports ?theme=night|dark|night-sakura)
   const params = new URLSearchParams(window.location.search);
-  if (params.get("theme") === "light") {
-    appState.theme = "light";
-    document.documentElement.dataset.theme = "light";
-    $("theme-icon").textContent = "☾";
-    $("theme-label").textContent = "暗黑";
+  const qTheme = (params.get("theme") || "").toLowerCase();
+  if (qTheme === "dark" || qTheme === "night" || qTheme === "night-sakura") {
+    appState.theme = "night-sakura";
+    document.documentElement.dataset.theme = "night-sakura";
+    $("theme-icon").textContent = "🌸";
+    $("theme-label").textContent = "樱粉";
+  } else {
+    appState.theme = "sakura";
+    document.documentElement.dataset.theme = "sakura";
+    $("theme-icon").textContent = "🌙";
+    $("theme-label").textContent = "夜樱";
   }
   initAuroraCanvas();
   bindEvents();

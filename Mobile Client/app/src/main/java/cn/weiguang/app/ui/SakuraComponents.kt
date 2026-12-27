@@ -18,35 +18,42 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.weiguang.app.R
 
-private val SakuraPetals = listOf(0.12f to 0.25f, 0.31f to 0.15f, 0.94f to 0.13f, 0.90f to 0.77f, 0.42f to 0.88f)
+private val SakuraPetals = listOf(0.12f to 0.25f, 0.31f to 0.15f, 0.94f to 0.15f, 0.90f to 0.77f, 0.44f to 0.86f, 0.74f to 0.22f)
 
 @Composable
 internal fun SakuraStatusCard(title: String, detail: String, modifier: Modifier = Modifier, active: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    val shape = remember { RoundedCornerShape(26.dp) }
+    val isLight = colors.background.luminance() > 0.5f
+    val shape = remember { RoundedCornerShape(28.dp) }
     val bgBrush = remember(colors.primaryContainer, colors.surface) {
         Brush.linearGradient(listOf(colors.primaryContainer, colors.surface))
     }
-    val petalColor = remember(colors.primary) { colors.primary.copy(alpha = .14f) }
-    Box(modifier.fillMaxWidth().clip(shape)
+    val petalColor = remember(colors.primary) { colors.primary.copy(alpha = .18f) }
+    val shadowColor = if (isLight) Color(0x36EC6698) else Color(0x40000000)
+    Box(modifier.fillMaxWidth()
+        .shadow(elevation = 7.dp, shape = shape, clip = false, ambientColor = shadowColor, spotColor = shadowColor)
+        .clip(shape)
         .background(bgBrush)
-        .border(1.dp, colors.outlineVariant, shape)) {
+        .border(1.5.dp, colors.outlineVariant, shape)) {
         Canvas(Modifier.matchParentSize()) {
-            val petalSize = Size(8.dp.toPx(), 4.dp.toPx())
-            val halfOffset = Offset(4.dp.toPx(), 2.dp.toPx())
+            val petalSize = Size(9.dp.toPx(), 4.8.dp.toPx())
+            val halfOffset = Offset(4.5.dp.toPx(), 2.4.dp.toPx())
             SakuraPetals.forEachIndexed { index, (x, y) ->
                 val center = Offset(size.width * x, size.height * y)
-                rotate(if (index % 2 == 0) -32f else 38f, center) {
+                rotate(if (index % 2 == 0) -30f else 36f, center) {
                     drawOval(petalColor, center - halfOffset, petalSize)
                 }
             }
