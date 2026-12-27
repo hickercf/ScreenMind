@@ -31,7 +31,8 @@ import java.util.Locale
 import java.util.UUID
 
 data class EditorDraft(val text: String = "", val source: String = "manual", val type: String = "note", val id: String? = null, val upload: Boolean = false, val occurredAt: String? = null, val uploaded: Boolean = false, val imageUri: Uri? = null,
-    val screenJson: String? = null, val captureSelf: String = "我", val capturePeer: String? = null)
+    val screenJson: String? = null, val captureSelf: String = "我", val capturePeer: String? = null,
+    val piiMaskedCount: Int = 0, val piiSummary: String = "")
 
 class ClueEditor(val original: EditorDraft, val accountKey: String, val openedEvent: LocalEvent? = null) {
     var draft by mutableStateOf(original)
@@ -58,6 +59,11 @@ class AppViewModel(application: Application, private val savedState: SavedStateH
     val decisions = repository.decisions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val endpoint = repository.endpoint.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CloudEndpoint.default)
     val theme = repository.theme.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "system")
+    val privacyStats = PrivacyShieldRuntime.observe(application)
+    var learningStats by mutableStateOf(LearningStats())
+        private set
+    var undoDismissTarget by mutableStateOf<Pair<String, String>?>(null)
+        private set
     var busy by mutableStateOf(false)
         private set
     var message by mutableStateOf<String?>(null)
@@ -142,8 +148,13 @@ class AppViewModel(application: Application, private val savedState: SavedStateH
         loginError = null
         agentWorks = emptyList(); agentCapabilities = emptyList(); agentTasks = emptyList(); agentWork = null; agentPlan = null; agentTask = null; agentReceipt = null
         selectedWorkId = null; selectedTaskId = null; agentError = null; agentMode = "正在连接"
+        learningStats = LearningStats()
+        undoDismissTarget = null
         resetHome()
-        if (accountKey != null && session.value?.endpoint != "offline") sync(showSuccess = false)
+        if (accountKey != null && session.value?.endpoint != "offline") {
+            sync(showSuccess = false)
+            refreshLearningStats()
+        }
     }
 
     private suspend fun loadAgent() {
@@ -357,10 +368,23 @@ class AppViewModel(application: Application, private val savedState: SavedStateH
         if (!stillSelected() || (share != null && share.accountKey != account)) return
         recognizingShare = share
         try {
-            val payload = capture.structured(uri)
+            val recognized = capture.structuredWithReport(uri)
+            val payload = recognized.payload
+            val report = recognized.redactionReport
+            val summary = report.countsByType.entries
+                .filter { it.value > 0 }
+                .joinToString(" · ") { (type, count) -> "${type.label}×$count" }
             if (stillSelected()) {
-                openEditor(EditorDraft(text = payload.blocks.joinToString("\n") { it.text }, source = "screenshot_ocr", type = "message",
-                    imageUri = uri, screenJson = payload.toJson().toString(), capturePeer = payload.conversationPeer()))
+                openEditor(EditorDraft(
+                    text = payload.blocks.joinToString("\n") { it.text },
+                    source = "screenshot_ocr",
+                    type = "message",
+                    imageUri = uri,
+                    screenJson = payload.toJson().toString(),
+                    capturePeer = payload.conversationPeer(),
+                    piiMaskedCount = report.totalMasked,
+                    piiSummary = summary,
+                ))
                 if (share != null) dismissSharedScreenshot(share)
             }
         } catch (cancelled: CancellationException) {
@@ -581,7 +605,9 @@ class AppViewModel(application: Application, private val savedState: SavedStateH
         val path = when (body.getString("action")) {
             "dismiss_misjudgment" -> {
                 params.put("reason", body.optString("reason", "USER_SWIPE_DISMISS"))
-                "/api/v1/home/events/" + Uri.encode(card.id) + "/dismiss"
+                body.optString("sourceChatId").takeIf { it.isNotBlank() }?.let { params.put("sourceChatId", it) }
+                body.optString("sender").takeIf { it.isNotBlank() }?.let { params.put("sender", it) }
+                "/api/v1/events/" + Uri.encode(card.id) + "/dismiss"
             }
             "dismiss_reminder" -> "/api/v1/home/reminders/rem_" + Uri.encode(card.id) + "/ack"
             "select_plan" -> {
@@ -810,6 +836,17 @@ class AppViewModel(application: Application, private val savedState: SavedStateH
                 spot.subtitle, listOf(ExploreStop(spot.time, spot.title, "当前附近", spot.subtitle)), 0),
             detailBlocks = listOf("EXPLORE_ROUTE_CARD")
         )
+        if (session.value?.endpoint != "offline" && serverHomeSdui?.timelineIds != null) {
+            val payload = JSONObject()
+                .put("eventId", afterCardId)
+                .put("title", spot.title)
+                .put("time", spot.time)
+                .put("subtitle", spot.subtitle)
+            spot.durationMinutes?.let { payload.put("durationMinutes", it) }
+            spot.placeId?.let { payload.put("placeId", it) }
+            homeExecuteLiveAction("ADOPT_GAP_SPOT", payload, toast = "已将「${spot.title}」嵌入今日日程空档")
+            return
+        }
         dispatchHomeAction(
             JSONObject()
                 .put("action", "insert_gap_spot")
@@ -822,11 +859,32 @@ class AppViewModel(application: Application, private val savedState: SavedStateH
         )
     }
 
+    fun homeApplyPlanBOption(cardId: String, option: PlanBOption) {
+        val payload = JSONObject(option.payload.toString())
+        if (!payload.has("eventId")) payload.put("eventId", cardId)
+        val choice = payload.optString("choice").ifBlank { option.kind }
+        if (!payload.has("choice")) payload.put("choice", choice)
+        homeExecuteLiveAction(
+            actionId = option.actionId.ifBlank { "APPLY_PLAN_B" },
+            payload = payload,
+            toast = "已启用 B 计划：${option.title}",
+            localFallback = { it.copy(simulatedAlertCardId = null, appliedPlanB = choice) },
+        )
+    }
+
     fun homeApplyPlanB(cardId: String, choice: String) {
         val toastText = if (choice == "switch_hsr") {
             "已无缝切换至复兴号 G14，延误预警已解除"
         } else {
             "已顺延外滩晚宴至 19:30 并通知留座"
+        }
+        if (session.value?.endpoint != "offline" && serverHomeSdui?.timelineIds != null) {
+            homeExecuteLiveAction(
+                actionId = "APPLY_PLAN_B",
+                payload = JSONObject().put("eventId", cardId).put("choice", choice),
+                toast = toastText,
+            )
+            return
         }
         dispatchHomeAction(
             JSONObject().put("action", "apply_plan_b").put("card_id", cardId).put("choice", choice),
@@ -858,9 +916,18 @@ class AppViewModel(application: Application, private val savedState: SavedStateH
         )
     }
 
-    fun homeDismissMisjudgment(cardId: String, reason: String = "not_my_schedule") {
+    fun homeDismissMisjudgment(cardId: String, reason: String = "USER_SWIPE_DISMISS") {
+        val currentState = effectiveHomeSdui(events.value, decisions.value)
+        val dismissedCard = currentState.findCard(cardId)
+        val label = dismissedCard?.title?.takeIf { it.isNotBlank() } ?: "该待确认卡片"
+        undoDismissTarget = cardId to label
+        val payload = JSONObject()
+            .put("action", "dismiss_misjudgment")
+            .put("card_id", cardId)
+            .put("reason", reason)
+        dismissedCard?.sender?.takeIf { it.isNotBlank() }?.let { payload.put("sender", it) }
         dispatchHomeAction(
-            JSONObject().put("action", "dismiss_misjudgment").put("card_id", cardId).put("reason", reason),
+            payload,
             { mut ->
                 mut.copy(
                     dismissedIds = mut.dismissedIds + cardId,
@@ -868,8 +935,107 @@ class AppViewModel(application: Application, private val savedState: SavedStateH
                     negativeFeedbackCount = mut.negativeFeedbackCount + 1
                 )
             },
-            toast = "已从首页移除，原始线索已保留"
+            toast = null
         )
+        refreshLearningStats()
+    }
+
+    fun clearUndoDismiss() {
+        undoDismissTarget = null
+    }
+
+    fun homeUndoDismiss(cardId: String) {
+        undoDismissTarget = null
+        val current = session.value ?: return
+        if (demoHomeMutation.showcaseMode) {
+            demoHomeMutation = demoHomeMutation.copy(
+                dismissedIds = demoHomeMutation.dismissedIds - cardId,
+                simulatedJoke = if (cardId == "evt_joke_paris") true else demoHomeMutation.simulatedJoke,
+                negativeFeedbackCount = (demoHomeMutation.negativeFeedbackCount - 1).coerceAtLeast(0),
+            )
+            message = "已恢复卡片"
+            return
+        }
+        localHomeMutation = localHomeMutation.copy(
+            dismissedIds = localHomeMutation.dismissedIds - cardId,
+            negativeFeedbackCount = (localHomeMutation.negativeFeedbackCount - 1).coerceAtLeast(0),
+        )
+        homePreferences.edit()
+            .putStringSet("${current.accountKey}/dismissed", localHomeMutation.dismissedIds)
+            .apply()
+        if (current.endpoint == "offline") {
+            message = "已恢复卡片"
+            return
+        }
+        action {
+            val result = repository.homeUndoDismiss(current.accountKey, cardId)
+            if (session.value?.accountKey == current.accountKey) {
+                serverHomeSdui = AuraFlowState.fromJson(result)
+                message = "已撤销移除，恢复到首页时间轴"
+            }
+            refreshLearningStats()
+        }
+    }
+
+    fun homeExecuteLiveAction(
+        actionId: String,
+        payload: JSONObject,
+        toast: String? = null,
+        localFallback: ((LocalAuraMutationState) -> LocalAuraMutationState)? = null,
+    ) {
+        val current = session.value ?: return
+        if (current.endpoint != "offline" && serverHomeSdui?.timelineIds != null) {
+            action {
+                val result = repository.homeContractAction(
+                    current.accountKey,
+                    "/api/v1/home/actions/execute",
+                    "POST",
+                    JSONObject().put("actionId", actionId).put("payload", payload),
+                )
+                if (session.value?.accountKey == current.accountKey) {
+                    serverHomeSdui = AuraFlowState.fromJson(result)
+                    if (toast != null) message = toast
+                }
+            }
+            return
+        }
+        if (localFallback != null) {
+            if (demoHomeMutation.showcaseMode) demoHomeMutation = localFallback(demoHomeMutation)
+            else localHomeMutation = localFallback(localHomeMutation)
+            if (toast != null) message = toast
+        }
+    }
+
+    fun refreshLearningStats() {
+        val current = session.value?.takeUnless { it.endpoint == "offline" } ?: return
+        viewModelScope.launch {
+            try {
+                val json = repository.homeLearningStats(current.accountKey)
+                if (session.value?.accountKey == current.accountKey) {
+                    learningStats = LearningStats.fromJson(json)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep existing stats gracefully when endpoint is offline or upgrading.
+            }
+        }
+    }
+
+    fun resetLearningStats() {
+        val current = session.value?.takeUnless { it.endpoint == "offline" }
+        if (current == null) {
+            learningStats = LearningStats()
+            message = "已重置本机负反馈学习记录"
+            return
+        }
+        action {
+            val json = repository.resetHomeLearningStats(current.accountKey)
+            if (session.value?.accountKey == current.accountKey) {
+                learningStats = LearningStats.fromJson(json)
+                message = "已重置智能防误判学习权重"
+            }
+        }
     }
 
     fun homeSimulate(scenario: String) {

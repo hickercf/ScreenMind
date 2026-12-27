@@ -508,6 +508,28 @@ class Repository(private val context: Context, val database: AppDatabase) {
         authenticated("/v1/home/sdui/actions?live=$live", "POST", body)
         readHome()
     }
+
+    suspend fun homeLearningStats(account: String): JSONObject = mutex.withLock {
+        check(session.value?.accountKey == account) { "账号已变化" }
+        authenticated("/api/v1/home/learning-stats")
+    }
+
+    suspend fun resetHomeLearningStats(account: String): JSONObject = mutex.withLock {
+        check(session.value?.accountKey == account) { "账号已变化" }
+        authenticated("/api/v1/home/learning-stats/reset", "POST", JSONObject())
+    }
+
+    suspend fun homeUndoDismiss(account: String, eventId: String): JSONObject = mutex.withLock {
+        check(session.value?.accountKey == account) { "账号已变化" }
+        val encoded = android.net.Uri.encode(eventId)
+        try {
+            authenticated("/api/v1/events/$encoded/undo-dismiss", "POST", JSONObject())
+        } catch (error: ApiFailure) {
+            if (error.status != 404) throw error
+            authenticated("/api/v1/home/events/$encoded/undo-dismiss", "POST", JSONObject())
+        }
+        readHome()
+    }
 }
 
 class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {

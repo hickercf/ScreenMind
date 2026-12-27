@@ -219,4 +219,200 @@ class AuraFlowEngineTest {
         assertEquals(ConnectorState.CONFLICT_DASHED, parsed.events.first().connectorToNext?.connectorState)
         assertEquals(2, parsed.negativeFeedbackCount)
     }
+
+    @Test fun travelAgentTripStateSynthesizesLegsRelayDisruptionsAndDeepLinks() {
+        val work = JSONObject(
+            """
+            {
+              "id": "w_travel_1",
+              "title": "沪杭苏三日游",
+              "subagent_id": "travel",
+              "memory_version": 1,
+              "state": {
+                "trip": {
+                  "title": "沪杭苏三日游",
+                  "origin_city": "上海",
+                  "destinations": ["杭州", "苏州"],
+                  "legs": [
+                    {
+                      "id": "leg_out",
+                      "direction": "outbound",
+                      "mode": "rail",
+                      "service_no": "G7305",
+                      "carrier": "高铁",
+                      "origin_station": "上海虹桥",
+                      "destination_station": "杭州东站",
+                      "depart_at": "2026-12-01T19:40:00+08:00",
+                      "arrive_at": "2026-12-01T20:35:00+08:00",
+                      "crosses_midnight": false,
+                      "seat": "05车08F",
+                      "status": "booked"
+                    },
+                    {
+                      "id": "leg_ret",
+                      "direction": "return",
+                      "mode": "rail",
+                      "service_no": "G7312",
+                      "carrier": "高铁",
+                      "origin_station": "苏州站",
+                      "destination_station": "上海虹桥",
+                      "depart_at": "2026-12-03T18:10:00+08:00",
+                      "crosses_midnight": false,
+                      "status": "planned"
+                    }
+                  ],
+                  "stays": [
+                    {
+                      "id": "stay_hz",
+                      "name": "杭州东站全季酒店",
+                      "city": "杭州",
+                      "address": "上城区天城路88号",
+                      "check_in": "2026-12-01T21:30:00+08:00",
+                      "late_check_in": true
+                    }
+                  ],
+                  "activities": [
+                    {
+                      "id": "act_westlake",
+                      "kind": "scenic",
+                      "title": "杭州西湖集合",
+                      "city": "杭州",
+                      "place": "西湖断桥",
+                      "start_at": "2026-12-02T11:30:00+08:00",
+                      "is_outdoor": true,
+                      "status": "disrupted"
+                    }
+                  ],
+                  "disruptions": [
+                    {
+                      "id": "dis_rain",
+                      "kind": "weather",
+                      "severity": "high",
+                      "affected_item_id": "act_westlake",
+                      "summary": "杭州中雨预警 · 户外西湖建议切换室内 B 计划",
+                      "plan_b_title": "切换至浙江美术馆室内特展",
+                      "plan_b_venue": "浙江美术馆",
+                      "plan_b_address": "南山路138号",
+                      "plan_b_action": "replace_indoor"
+                    }
+                  ],
+                  "checklist": [
+                    {"id": "chk_1", "category": "id_doc", "label": "携带身份证", "checked": false}
+                  ],
+                  "weather_brief": {
+                    "杭州": {"city": "杭州", "weather": "中雨", "temperature_c": 13, "is_adverse": true, "adverse_reason": "中雨"}
+                  },
+                  "deep_links": [
+                    {"type": "AMAP_NAV", "target_id": "stay_hz", "label": "导航到酒店", "uri": "androidamap://poi?keywords=全季", "fallback_url": "https://uri.amap.com/search?keyword=全季"}
+                  ]
+                }
+              }
+            }
+            """.trimIndent()
+        )
+        assertEquals(AuraCategory.TRAVEL, AuraFlowEngine.classifyCategory("三日安排", "travel"))
+        val state = AuraFlowEngine.synthesize(emptyList(), emptyList(), listOf(work), LocalAuraMutationState())
+        assertEquals(4, state.events.size)
+        val outbound = state.events.find { it.id == "work_w_travel_1_trip_leg_leg_out" }
+        assertNotNull(outbound)
+        assertEquals(LifecycleStage.CONFIRMED, outbound!!.lifecycleStage)
+        assertTrue(outbound.reminderStrip!!.text.contains("身份证"))
+        assertNotNull(state.crossDayRelay)
+        assertEquals("return", state.crossDayRelay?.direction)
+
+        val westlake = state.events.find { it.id == "work_w_travel_1_trip_act_act_westlake" }
+        assertNotNull(westlake)
+        assertEquals(ConnectorState.ALERT_PULSE, westlake!!.connectorToNext?.connectorState)
+        assertEquals(1, westlake.connectorToNext?.planBOptions?.size)
+        assertEquals("切换至浙江美术馆室内特展", westlake.connectorToNext?.planBOptions?.first()?.title)
+
+        val stay = state.events.find { it.id == "work_w_travel_1_trip_stay_stay_hz" }
+        assertNotNull(stay)
+        assertEquals(1, stay!!.deepLinks.size)
+        assertEquals("AMAP_NAV", stay.deepLinks.first().type)
+        assertEquals("https://uri.amap.com/search?keyword=全季", stay.deepLinks.first().fallbackUrl)
+    }
+
+    @Test fun parsesLiveMascotStatePlanBOptionsDeepLinksAndLearningStats() {
+        val timelineWire = JSONObject(
+            """
+            {
+              "dayMode": "ACTIVE_TIMELINE",
+              "ambientHeader": {"mascotState": "ALERTING"},
+              "timelineEvents": [
+                {
+                  "eventId": "evt_1",
+                  "connectorToNext": {
+                    "style": "ALERT_PULSE",
+                    "label": "暴雨预警 · 建议切换室内方案",
+                    "planBOptions": [
+                      {
+                        "id": "pb_1",
+                        "actionId": "APPLY_PLAN_B",
+                        "title": "切换至室内博物馆",
+                        "subtitle": "步行 6 分钟 · 室内恒温",
+                        "kind": "replace_indoor",
+                        "payload": {"eventId": "evt_1", "choice": "replace_indoor"}
+                      }
+                    ]
+                  }
+                }
+              ],
+              "nativeState": {
+                "dayMode": "ACTIVE_TIMELINE",
+                "events": [
+                  {
+                    "id": "evt_1",
+                    "category": "EXPLORE",
+                    "lifecycleStage": "CONFIRMED",
+                    "time": "14:00",
+                    "title": "西湖漫步",
+                    "subtitle": "户外"
+                  }
+                ]
+              }
+            }
+            """.trimIndent()
+        )
+        val parsed = AuraFlowState.fromJson(timelineWire)
+        assertEquals(MascotState.ALERTING, parsed.mascotState)
+        val card = parsed.events.single()
+        assertEquals(ConnectorState.ALERT_PULSE, card.connectorToNext?.connectorState)
+        assertEquals("pb_1", card.connectorToNext?.planBOptions?.single()?.id)
+
+        val detailWire = JSONObject(
+            """
+            {
+              "deepLinks": [
+                {"type": "AMAP_NAV", "label": "高德导航", "uri": "androidamap://poi?keywords=西湖", "fallbackUrl": "https://uri.amap.com/search?keyword=西湖"},
+                {"type": "CALENDAR_INSERT", "label": "写入日历", "uri": "content://com.android.calendar/events"}
+              ]
+            }
+            """.trimIndent()
+        )
+        val links = AuraDeepLink.listFromDetail(detailWire)
+        assertEquals(2, links.size)
+        assertEquals("AMAP_NAV", links[0].type)
+        assertEquals("CALENDAR_INSERT", links[1].type)
+
+        val learning = LearningStats.fromJson(
+            JSONObject(
+                """
+                {
+                  "totalDismissed": 5,
+                  "suppressedPatternsCount": 2,
+                  "suppressedActiveCardsCount": 1,
+                  "precisionGainPct": 18,
+                  "noiseThreshold": 1.6,
+                  "rules": [
+                    {"pattern": "喝咖啡", "kind": "keyword", "weight": 0.9, "hits": 3}
+                  ]
+                }
+                """.trimIndent()
+            )
+        )
+        assertEquals(5, learning.totalDismissed)
+        assertEquals(18, learning.precisionGainPct)
+        assertEquals("喝咖啡", learning.rules.single().pattern)
+    }
 }

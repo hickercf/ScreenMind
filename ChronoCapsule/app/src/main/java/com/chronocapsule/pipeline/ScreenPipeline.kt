@@ -7,14 +7,16 @@ import com.chronocapsule.ocr.OcrEngine
 import com.chronocapsule.ocr.OcrLine
 import com.chronocapsule.ocr.TextDetector
 import com.chronocapsule.ocr.TextRecognizer
+import com.chronocapsule.privacy.PiiRedactor
+import com.chronocapsule.privacy.RedactionReport
 import com.chronocapsule.struct.ScreenStructurer
 import java.time.OffsetDateTime
 
 /**
- * 一条完整流水线的唯一入口：图片 → 检测 → 识别 → 结构化 → 契约 payload。
+ * 一条完整流水线的唯一入口：图片 → 检测 → 识别 → 结构化 → 契约 payload → 端侧 PII 脱敏。
  *
  * 手动选图（MainActivity）和自动截图（ScreenWatcherService）都走这里，
- * 保证两条路径产出的 JSON 完全一致。
+ * 保证两条路径产出的 JSON 完全一致，且任何敏感信息在离开端侧前即完成本地拦截脱敏。
  */
 object ScreenPipeline {
 
@@ -32,7 +34,8 @@ object ScreenPipeline {
         val structured: ScreenStructurer.Result,
         val payload: ScreenContract.Payload,
         val problems: List<String>,
-        val timing: Timing
+        val timing: Timing,
+        val redactionReport: RedactionReport = RedactionReport.EMPTY
     )
 
     /**
@@ -70,7 +73,7 @@ object ScreenPipeline {
         val structured = ScreenStructurer.structure(lines, bitmap.width, bitmap.height)
         val structCost = System.currentTimeMillis() - t3
 
-        val payload = ScreenContract.build(
+        val rawPayload = ScreenContract.build(
             result = structured,
             width = bitmap.width,
             height = bitmap.height,
@@ -80,13 +83,15 @@ object ScreenPipeline {
             appPackage = appPackage,
             appName = appName
         )
+        val redacted = PiiRedactor.redactPayload(rawPayload)
 
         return Output(
             lines = lines,
             structured = structured,
-            payload = payload,
-            problems = payload.validate(),
-            timing = Timing(loadCost, detCost, recCost, structCost)
+            payload = redacted.payload,
+            problems = redacted.payload.validate(),
+            timing = Timing(loadCost, detCost, recCost, structCost),
+            redactionReport = redacted.report
         )
     }
 }

@@ -2,11 +2,14 @@
 from .information import InformationAgent
 from .party import PartyAgent
 from .schedule import ScheduleAgent
+from .travel import TravelAgent
 
 
 class Registry:
     def __init__(self, agents=None):
-        entries = list(agents) if agents is not None else [InformationAgent(), PartyAgent(), ScheduleAgent()]
+        entries = list(agents) if agents is not None else [
+            InformationAgent(), PartyAgent(), ScheduleAgent(), TravelAgent(),
+        ]
         self.agents = {agent.id: agent for agent in entries}
         if len(self.agents) != len(entries):
             raise ValueError("Duplicate SubAgent id")

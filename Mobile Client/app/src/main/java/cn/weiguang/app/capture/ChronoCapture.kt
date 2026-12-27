@@ -4,9 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import cn.weiguang.app.WeiguangApp
 import cn.weiguang.app.data.LocalEvent
+import cn.weiguang.app.data.PrivacyShieldRuntime
 import com.chronocapsule.contract.ScreenContract
 import com.chronocapsule.dedup.CrossScreenDeduper
 import com.chronocapsule.pipeline.ScreenPipeline
+import com.chronocapsule.privacy.RedactionReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -15,18 +17,38 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 
+data class RecognizedCapture(
+    val payload: ScreenContract.Payload,
+    val redactionReport: RedactionReport,
+)
+
 /** One shared OCR implementation; all networking belongs to the authenticated Repository. */
 object ChronoCapture {
     private val lock = Mutex()
 
-    suspend fun recognize(context: Context, bitmap: Bitmap, appPackage: String = "unknown", appName: String = "截图导入") =
-        withContext(Dispatchers.IO) {
-            val output = ScreenPipeline.process(context, bitmap, "sess-${UUID.randomUUID()}", "evt-${UUID.randomUUID()}", appPackage, appName)
-            if (output.problems.isNotEmpty() || output.payload.blocks.isEmpty()) {
-                throw ScreenshotImportException("没能读出聊天文字，请选择清晰的聊天截图。")
-            }
-            output.payload
+    suspend fun recognizeDetailed(
+        context: Context,
+        bitmap: Bitmap,
+        appPackage: String = "unknown",
+        appName: String = "截图导入",
+    ): RecognizedCapture = withContext(Dispatchers.IO) {
+        val output = ScreenPipeline.process(
+            context,
+            bitmap,
+            "sess-${UUID.randomUUID()}",
+            "evt-${UUID.randomUUID()}",
+            appPackage,
+            appName,
+        )
+        if (output.problems.isNotEmpty() || output.payload.blocks.isEmpty()) {
+            throw ScreenshotImportException("没能读出聊天文字，请选择清晰的聊天截图。")
         }
+        PrivacyShieldRuntime.record(context, output.redactionReport, isScreen = true)
+        RecognizedCapture(output.payload, output.redactionReport)
+    }
+
+    suspend fun recognize(context: Context, bitmap: Bitmap, appPackage: String = "unknown", appName: String = "截图导入") =
+        recognizeDetailed(context, bitmap, appPackage, appName).payload
 
     suspend fun save(context: Context, payload: ScreenContract.Payload, account: String, workId: String? = null,
                      upload: Boolean = false, automatic: Boolean = false, occurredAt: String? = null,

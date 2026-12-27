@@ -1,5 +1,6 @@
-"""Task-scoped tools and a bounded, cancellable model/tool loop."""
+"""Task-scoped tools and a bounded, cancellable model/tool loop with parallel MCP enrichment & telemetry."""
 import asyncio
+from copy import deepcopy
 import json
 import logging
 import time
@@ -11,12 +12,62 @@ from .memory import ContextBuilder
 from .interactions import QUESTION_TOOL, Question
 from .delegation import DelegationService, TIME_CHECK_TOOL
 from .evidence_review import EvidenceReviewAgent, REVIEW_TOOL
-from .restaurant_search import (SEARCH_TOOL, AmapRestaurantSearch, RestaurantQuery,
-                                 RestaurantSearchError, choice_question, normalize, task_search_context)
+from .mcp_tools import MCPToolGateway
+from .restaurant_search import (
+    SEARCH_TOOL, AmapRestaurantSearch, RestaurantQuery,
+    RestaurantSearchError, choice_question, normalize, task_search_context,
+)
+from .agents.base import AgentContext, READ_TOOL, ToolError
 
 logger = logging.getLogger(__name__)
 
-from .agents.base import AgentContext, READ_TOOL, ToolError
+
+def compact_schema(schema, *, defs=None, drop_props=()):
+    """Inline $defs/$ref, collapse nullable anyOf, and strip verbose constraints for low-latency LLM tool calls."""
+    if defs is None and isinstance(schema, dict) and "$defs" in schema:
+        defs = schema["$defs"]
+    if isinstance(schema, list):
+        return [compact_schema(item, defs=defs, drop_props=drop_props) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    if "$ref" in schema and defs:
+        ref_name = schema["$ref"].rsplit("/", 1)[-1]
+        if ref_name in defs:
+            return compact_schema(defs[ref_name], defs=defs, drop_props=drop_props)
+    if "anyOf" in schema:
+        non_null = [s for s in schema["anyOf"] if s != {"type": "null"}]
+        if len(non_null) == 1:
+            return compact_schema(non_null[0], defs=defs, drop_props=drop_props)
+    cleaned = {}
+    skip = {"title", "default", "additionalProperties", "minLength", "maxLength",
+            "minimum", "maximum", "minItems", "maxItems", "pattern", "format", "$defs"}
+    for key, value in schema.items():
+        if key in skip:
+            continue
+        if key == "properties" and isinstance(value, dict):
+            cleaned[key] = {
+                pk: compact_schema(pv, defs=defs, drop_props=drop_props)
+                for pk, pv in value.items() if pk not in drop_props
+            }
+        else:
+            cleaned[key] = compact_schema(value, defs=defs, drop_props=drop_props)
+    return cleaned
+
+
+def compact_evidence(bundle, *, strip_meta=False):
+    """Trim noisy bbox coordinates and redundant transport fields while keeping 100% provenance."""
+    ev = ContextBuilder.evidence(bundle)
+    def trim_screen(scr):
+        if strip_meta:
+            scr.pop("session_id", None)
+        for blk in scr.get("blocks") or []:
+            blk.pop("bbox", None)
+    for scr in ev.get("screens") or []:
+        trim_screen(scr)
+    for item in ev.get("history") or []:
+        if item.get("kind") == "screen" and isinstance(item.get("screen"), dict):
+            trim_screen(item["screen"])
+    return ev
 
 
 class Worker:
@@ -24,6 +75,7 @@ class Worker:
         self.store, self.provider, self.settings = store, provider, settings
         self.delegation = DelegationService(reviewer=EvidenceReviewAgent(settings) if settings.evidence_review else None)
         self.restaurant_search = AmapRestaurantSearch(settings.amap_web_key) if settings.amap_web_key else None
+        self.mcp_gateway = MCPToolGateway(settings.amap_web_key)
 
     async def run(self, task):
         try:
@@ -42,6 +94,103 @@ class Worker:
             logger.error("SubAgent initialization failed (%s), task=%s", type(exc).__name__, task["id"])
             self.store.fail(task["id"], task["revision"], "SubAgent 初始化失败，请检查能力注册与事项配置")
 
+    def _emit_mcp_trace(self, tid, revision, trace):
+        self.store.event(tid, "mcp.called", {
+            "revision": revision,
+            "call_id": trace["call_id"],
+            "tool": trace["tool"],
+            "status": trace["status"],
+            "source": trace["source"],
+            "duration_ms": trace["duration_ms"],
+            "summary": trace["summary"],
+        })
+
+    async def _enrich_travel_with_mcp(self, tid, revision, arguments):
+        """Concurrently fetch destination weather, indoor Plan-B POIs, and verified DeepLinks via MCP."""
+        state = arguments.get("state") if isinstance(arguments, dict) else None
+        if not isinstance(state, dict):
+            return {}, 0
+        cities = []
+        for city in state.get("destinations") or []:
+            if isinstance(city, str) and city.strip() and city.strip() not in cities:
+                cities.append(city.strip())
+        for leg in state.get("legs") or []:
+            dc = leg.get("destination_city") if isinstance(leg, dict) else None
+            if isinstance(dc, str) and dc.strip() and dc.strip() not in cities:
+                cities.append(dc.strip())
+        cities = cities[:3]
+
+        calls = []
+        call_tags = []
+        for city in cities:
+            calls.append({"tool": "amap.weather", "arguments": {"city": city, "extensions": "all"}})
+            call_tags.append(("weather", city))
+
+        for leg in (state.get("legs") or [])[:4]:
+            if not isinstance(leg, dict):
+                continue
+            svc = leg.get("service_no")
+            mode = leg.get("mode", "rail")
+            if svc and mode in {"rail", "flight"}:
+                kind = "flight_lookup" if mode == "flight" else "rail_lookup"
+                calls.append({"tool": "deeplink.build", "arguments": {
+                    "kind": kind, "target_id": leg.get("id"),
+                    "label": f"查询班次 {svc}", "service_no": str(svc),
+                }})
+                call_tags.append(("deeplink", leg.get("id")))
+
+        for stay in (state.get("stays") or [])[:3]:
+            if isinstance(stay, dict) and stay.get("name"):
+                calls.append({"tool": "deeplink.build", "arguments": {
+                    "kind": "amap_nav", "target_id": stay.get("id"),
+                    "label": f"高德导航 · {stay['name']}",
+                    "destination_name": stay["name"], "city": stay.get("city"),
+                }})
+                call_tags.append(("deeplink", stay.get("id")))
+
+        if not calls:
+            return {}, 0
+
+        batch = await self.mcp_gateway.execute_batch(calls)
+        weather_map = {}
+        deep_links = []
+        count = 0
+        for (kind, meta), (result, trace) in zip(call_tags, batch):
+            self._emit_mcp_trace(tid, revision, trace)
+            count += 1
+            if "error" in result:
+                continue
+            if kind == "weather":
+                weather_map[meta] = result
+            elif kind == "deeplink":
+                deep_links.append(result)
+
+        # Second wave (parallel): fetch indoor backup POIs for cities with adverse weather or outdoor activities.
+        indoor_cities = []
+        for act in state.get("activities") or []:
+            if isinstance(act, dict) and act.get("is_outdoor"):
+                c = act.get("city") or (cities[0] if cities else None)
+                if c and c not in indoor_cities and (weather_map.get(c, {}).get("is_adverse") or state.get("disruptions")):
+                    indoor_cities.append(c)
+        for c, info in weather_map.items():
+            if info.get("is_adverse") and c not in indoor_cities:
+                indoor_cities.append(c)
+
+        indoor_backups = []
+        if indoor_cities:
+            poi_calls = [
+                {"tool": "amap.search_poi", "arguments": {"category": "indoor_backup", "city": c, "limit": 2}}
+                for c in indoor_cities[:2]
+            ]
+            poi_results = await self.mcp_gateway.execute_batch(poi_calls)
+            for c, (result, trace) in zip(indoor_cities[:2], poi_results):
+                self._emit_mcp_trace(tid, revision, trace)
+                count += 1
+                for item in result.get("items") or []:
+                    indoor_backups.append({**item, "city": c})
+
+        return {"weather": weather_map, "indoor_backups": indoor_backups, "deep_links": deep_links}, count
+
     async def execute(self, task):
         tid, revision = task["id"], task["revision"]
         agent = self.store.registry.get(task["subagent_id"])
@@ -55,9 +204,14 @@ class Worker:
                               if item.get("restaurant_choice")), None)
             search_enabled = self.restaurant_search is not None and selection is None
             task = dict(task, restaurant_search_enabled=search_enabled, selected_restaurant=selection)
-        agent_context = AgentContext(task, memory, frozenset(allowed))
+        drop_props = getattr(agent, "llm_omit_fields", ())
+        output_params = (
+            compact_schema(agent.output_schema, drop_props=drop_props)
+            if isinstance(self.provider, CompatibleProvider) else agent.output_schema
+        )
         tools = [READ_TOOL, {"type": "function", "function": {
-            "name": agent.output_tool, "description": agent.description, "parameters": agent.output_schema}}]
+            "name": agent.output_tool, "description": agent.description, "parameters": output_params}}]
+        mcp_enabled = agent.id == "travel" and task["interaction_protocol"] == "cloud-v1"
         if task["interaction_protocol"] == "cloud-v1":
             tools.append(QUESTION_TOOL)
             if "time_check" in getattr(agent, "auxiliary_tools", ()):
@@ -81,6 +235,8 @@ class Worker:
             policy += '\n涉及多条证据的历史变化或矛盾时，可用 delegate_evidence_review 委派核对。辅助结果仅供参考，必须保留原来源、由主能力发布候选；不得把辅助建议当用户确认。'
         if task["interaction_protocol"] == "cloud-v1":
             policy += "\n缺少必要事实时用 ask_clarification 提问。纯信息结果发布即完成；状态提议等待用户确认。"
+        if mcp_enabled:
+            policy += "\n读取证据后请直接调用 present_travel 提交差旅候选；系统将自动通过 MCP 网关并行补全目的地天气、室内备选与安全导航链接。"
         if search_enabled:
             policy += ("\n用户需要找餐厅或要求为尚未定下的聚餐地点给出备选时，先读聊天，再用 search_amap_restaurants。"
                        "城市不明确时先用 ask_clarification 问城市。保留聊天中的步行分钟和人均预算上限；"
@@ -95,8 +251,12 @@ class Worker:
             policy += "\n本服务尚未启用高德搜索。用户要求地图搜索时，如实告知并请其补充已选地点。"
         messages = [{"role": "system", "content": agent.system_prompt + policy}, {"role": "user", "content": encode(context)}]
         evidence_read = False
-        multi_screen_schedule = (isinstance(self.provider, CompatibleProvider) and agent.id == "schedule"
-                                 and task["interaction_protocol"] == "cloud-v1" and len(task["screen_ids"]) > 1)
+        mcp_calls_count = 0
+        multi_screen_schedule = (
+            isinstance(self.provider, CompatibleProvider)
+            and task["interaction_protocol"] == "cloud-v1"
+            and (agent.id == "travel" or (agent.id == "schedule" and len(task["screen_ids"]) > 1))
+        )
         started = time.monotonic()
         try:
             async with asyncio.timeout(self.settings.task_timeout):
@@ -127,9 +287,34 @@ class Worker:
                         if not isinstance(call, dict) or not isinstance(call.get("id"), str) or not isinstance(call.get("function"), dict):
                             raise ProviderError("工具调用协议不完整")
                     messages.append(message)
+
+                    # Parallel fast-path when the model issues multiple read-only MCP tool calls in one turn.
+                    if mcp_enabled and len(calls) > 1 and all(
+                        self.mcp_gateway.resolve_tool_name(str(c["function"].get("name", ""))) for c in calls
+                    ):
+                        batch_specs = []
+                        for call in calls:
+                            name = str(call["function"].get("name", ""))
+                            self.store.event(tid, "tool.started", {"revision": revision, "step": step + 1, "tool": name[:80]})
+                            raw = call["function"].get("arguments", "{}")
+                            parsed_args = json.loads(raw) if isinstance(raw, str) else {}
+                            batch_specs.append({"tool": name, "arguments": parsed_args if isinstance(parsed_args, dict) else {}})
+                        batch_out = await self.mcp_gateway.execute_batch(batch_specs)
+                        for call, (res, trace) in zip(calls, batch_out):
+                            name = str(call["function"].get("name", ""))
+                            self._emit_mcp_trace(tid, revision, trace)
+                            mcp_calls_count += 1
+                            self.store.event(tid, "tool.finished", {
+                                "revision": revision, "step": step + 1, "tool": name[:80],
+                                "status": trace["status"], "duration_ms": trace["duration_ms"],
+                            })
+                            messages.append({"role": "tool", "tool_call_id": call["id"], "name": name, "content": encode(res)})
+                        continue
+
                     for call in calls:
                         name = call["function"].get("name")
-                        self.store.event(tid, "tool.started", {"revision": revision, "tool": str(name)[:80]})
+                        tool_started = time.monotonic()
+                        self.store.event(tid, "tool.started", {"revision": revision, "step": step + 1, "tool": str(name)[:80]})
                         try:
                             raw = call["function"].get("arguments", "{}")
                             if not isinstance(raw, str) or len(raw) > 100000:
@@ -140,7 +325,7 @@ class Worker:
                             if name == "read_screens":
                                 if arguments:
                                     raise ToolError("read_screens 不接受参数")
-                                result = ContextBuilder.evidence(bundle)
+                                result = compact_evidence(bundle, strip_meta=isinstance(self.provider, CompatibleProvider))
                                 evidence_read = True
                             elif name == "ask_clarification" and task["interaction_protocol"] == "cloud-v1":
                                 if not evidence_read:
@@ -149,13 +334,21 @@ class Worker:
                                 if not set(question["source_refs"]).issubset(allowed):
                                     raise ToolError("澄清引用了当前上下文以外的证据")
                                 self.store.clarify(tid, revision, question)
-                                self.store.event(tid, "tool.finished", {"revision": revision, "tool": name})
+                                tool_ms = round((time.monotonic() - tool_started) * 1000)
+                                self.store.event(tid, "tool.finished", {"revision": revision, "step": step + 1, "tool": name, "status": "ok", "duration_ms": tool_ms})
+                                self.store.event(tid, "proposal.ready", {
+                                    "revision": revision, "version": task["card_version"], "subagent_id": agent.id,
+                                    "interaction_kind": "clarification", "fields_count": 0,
+                                    "source_refs_count": len(question["source_refs"]),
+                                    "mcp_calls_count": mcp_calls_count, "duration_ms": round((time.monotonic() - started) * 1000),
+                                })
                                 return
                             elif name == SEARCH_TOOL["function"]["name"] and search_enabled:
                                 if not evidence_read:
                                     raise ToolError("先读取授权线索，再搜索餐厅")
                                 await self.publish_restaurant_choices(task, allowed, RestaurantQuery.model_validate(arguments))
-                                self.store.event(tid, "tool.finished", {"revision": revision, "tool": name})
+                                tool_ms = round((time.monotonic() - tool_started) * 1000)
+                                self.store.event(tid, "tool.finished", {"revision": revision, "step": step + 1, "tool": name, "status": "ok", "duration_ms": tool_ms})
                                 return
                             elif name == "delegate_time_check" and task["interaction_protocol"] == "cloud-v1":
                                 if not evidence_read:
@@ -165,24 +358,50 @@ class Worker:
                                 if not evidence_read:
                                     raise ToolError('先读取证据，再委派辅助任务')
                                 result = await self.delegation.run(self.store, task, arguments, 'evidence_review')
+                            elif mcp_enabled and self.mcp_gateway.resolve_tool_name(str(name)):
+                                if not evidence_read:
+                                    raise ToolError("先读取证据，再调用 MCP 外部工具")
+                                result, trace = await self.mcp_gateway.execute(str(name), arguments)
+                                self._emit_mcp_trace(tid, revision, trace)
+                                mcp_calls_count += 1
                             elif name == agent.output_tool:
                                 if not evidence_read:
                                     raise ToolError("先调用 read_screens，不能在读取证据前提交卡片")
+                                effective_task = task
+                                if agent.id == "travel":
+                                    enrichment, extra_calls = await self._enrich_travel_with_mcp(tid, revision, arguments)
+                                    mcp_calls_count += extra_calls
+                                    effective_task = dict(task, mcp_enrichment=enrichment)
+                                agent_context = AgentContext(effective_task, memory, frozenset(allowed))
                                 proposal = agent.propose(arguments, agent_context)
                                 if proposal.question:
                                     if task["interaction_protocol"] != "cloud-v1":
                                         raise ToolError("需要澄清，请使用 cloud-v1 协议")
                                     self.store.clarify(tid, revision, proposal.question)
                                     return
-                                card = self.validate_card(proposal.card, task)
+                                card = self.validate_card(proposal.card, effective_task)
                                 proposed_memory = proposal.memory
-                                self.store.event(tid, "tool.finished", {"revision": revision, "tool": name})
+                                tool_ms = round((time.monotonic() - tool_started) * 1000)
+                                self.store.event(tid, "tool.finished", {"revision": revision, "step": step + 1, "tool": name, "status": "ok", "duration_ms": tool_ms})
                                 if self.store.publish(tid, revision, card, self.provider.mode, proposed_memory):
-                                    self.store.event(tid, "worker.finished", {"revision": revision, "elapsed_ms": round((time.monotonic() - started) * 1000)})
+                                    elapsed_ms = round((time.monotonic() - started) * 1000)
+                                    cited = {r for f in card.get("fields", []) for r in f.get("source_refs", [])}
+                                    self.store.event(tid, "proposal.ready", {
+                                        "revision": revision,
+                                        "version": task["card_version"] + 1,
+                                        "subagent_id": agent.id,
+                                        "interaction_kind": "state_proposal" if proposed_memory is not None else "information",
+                                        "fields_count": len(card.get("fields", [])),
+                                        "source_refs_count": len(cited),
+                                        "mcp_calls_count": mcp_calls_count,
+                                        "duration_ms": elapsed_ms,
+                                    })
+                                    self.store.event(tid, "worker.finished", {"revision": revision, "elapsed_ms": elapsed_ms})
                                 return
                             else:
                                 raise ToolError("未知工具；只允许当前 SubAgent 注册的工具")
-                            self.store.event(tid, "tool.finished", {"revision": revision, "tool": name})
+                            tool_ms = round((time.monotonic() - tool_started) * 1000)
+                            self.store.event(tid, "tool.finished", {"revision": revision, "step": step + 1, "tool": str(name)[:80], "status": "ok", "duration_ms": tool_ms})
                         except (ToolError, ValidationError, json.JSONDecodeError) as exc:
                             # Validation errors deliberately omit the input payload and any secrets inside it.
                             reason = str(exc) if isinstance(exc, ToolError) else "工具参数不符合 Schema，请检查字段、长度、必填项与引用"
@@ -285,4 +504,3 @@ class Runtime:
             handle.cancel()
         await asyncio.gather(*getattr(self, "background", []), return_exceptions=True)
         await self.provider.close()
-

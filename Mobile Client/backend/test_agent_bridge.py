@@ -1,9 +1,11 @@
 """Authenticated mobile API -> real shared Agent runtime, synthetic input, no model bills."""
+import asyncio
 import json
 import os
 from pathlib import Path
 import sqlite3
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import closing
@@ -460,6 +462,193 @@ class AgentBridgeTests(unittest.TestCase):
         self.assertEqual(len(screens[0]['blocks']), 4)
         self.assertTrue(all(b['message_at'] is None for b in screens[0]['blocks']))
         self.assertEqual(sum(len(b['text']) for b in screens[0]['blocks'] if b['id'].startswith('text_')), 10000)
+
+    def test_lru_eviction_handles_unlimited_users_within_idle_window_and_preserves_state(self):
+        hub = self.client.app.state.agent_hub
+        hub.max_open = 2
+        hub.idle_seconds = 60
+        stamp = [1000.0]
+
+        def tick():
+            stamp[0] += 0.1
+            return stamp[0]
+
+        with patch('backend.agent_bridge.monotonic', side_effect=tick):
+            work_a = self.work()
+            work_b = self.req('POST', 'agent/works', {'event_id': str(uuid4()), 'title': 'Bob事项', 'subagent_id': 'information'}, user=self.b)
+            self.assertEqual(work_b.status_code, 201, work_b.text)
+            work_b_id = work_b.json()['work']['id']
+            self.assertEqual(len(hub.entries), 2)
+            self.assertEqual(hub.metrics()['evicted_count'], 0)
+
+            # Touch Alice so Bob becomes least-recently-used.
+            self.assertEqual(self.req('GET', 'agent/works').status_code, 200)
+
+            # Register and access 4 more users well within idle_seconds (60s).
+            extra_users = []
+            with closing(sqlite3.connect(main.database_path())) as conn, conn:
+                password = main.PASSWORDS.hash('synthetic-password')
+                for i in range(4):
+                    uid, name = str(uuid4()), f'lru_user_{i}'
+                    conn.execute('INSERT INTO users VALUES (?,?,?,?)', (uid, name, password, main.now()))
+                    extra_users.append(main.issue_session(conn, uid, name))
+
+            # First extra user evicts Bob (LRU) while keeping Alice (MRU) warm.
+            first_extra = self.req('GET', 'agent/works', user=extra_users[0])
+            self.assertEqual(first_extra.status_code, 200, first_extra.text)
+            self.assertIn(self.a['user']['id'], hub.entries)
+            self.assertNotIn(self.b['user']['id'], hub.entries)
+            self.assertEqual(len(hub.entries), 2)
+            self.assertEqual(hub.metrics()['evicted_count'], 1)
+
+            # Remaining users also succeed via LRU without hitting a 503 ceiling.
+            for user in extra_users[1:]:
+                r = self.req('GET', 'agent/works', user=user)
+                self.assertEqual(r.status_code, 200, r.text)
+                self.assertLessEqual(len(hub.entries), 2)
+            self.assertGreaterEqual(hub.metrics()['evicted_count'], 4)
+
+            # Evicted accounts seamlessly restore private state and preserve isolation.
+            restored_b = self.req('GET', 'agent/works', user=self.b)
+            self.assertEqual(restored_b.status_code, 200, restored_b.text)
+            self.assertEqual([w['id'] for w in restored_b.json()['works']], [work_b_id])
+            self.assertEqual(self.req('GET', 'agent/works/' + work_a['id'], user=self.b).status_code, 404)
+            restored_a = self.req('GET', 'agent/works')
+            self.assertEqual(restored_a.status_code, 200, restored_a.text)
+            self.assertEqual([w['id'] for w in restored_a.json()['works']], [work_a['id']])
+
+    def test_lru_never_evicts_active_request_or_running_task(self):
+        hub = self.client.app.state.agent_hub
+        hub.max_open = 1
+        hub.idle_seconds = 0
+        work = self.work()
+        entered, release = threading.Event(), threading.Event()
+
+        async def hold_lock():
+            async with hub.lock(self.a['user']['id']):
+                entered.set()
+                await asyncio.to_thread(release.wait, 10)
+
+        pending = self.client.portal.start_task_soon(hold_lock)
+        try:
+            self.assertTrue(entered.wait(5))
+            blocked = self.req('GET', 'agent/works', user=self.b)
+            self.assertEqual(blocked.status_code, 503)
+            self.assertEqual(blocked.headers['Retry-After'], '5')
+            self.assertEqual(hub.metrics()['evicted_count'], 0)
+        finally:
+            release.set()
+            pending.result(5)
+
+        # Once the lock is released, LRU cleanly evicts Alice for Bob.
+        self.assertEqual(self.req('GET', 'agent/works', user=self.b).status_code, 200)
+        self.assertEqual(hub.metrics()['evicted_count'], 1)
+        self.assertEqual(self.req('GET', 'agent/works/' + work['id']).status_code, 200)
+
+        # Queued and running tasks also block eviction until settled.
+        event = self.upload('周五18:00提交软创材料')
+        child = hub.entries[self.a['user']['id']].app
+        provider = child.state.runtime.provider
+        orig_complete = provider.complete
+        task_entered, task_release = threading.Event(), threading.Event()
+
+        async def paused_complete(*args, **kwargs):
+            task_entered.set()
+            await asyncio.to_thread(task_release.wait, 10)
+            return await orig_complete(*args, **kwargs)
+
+        with patch.object(provider, 'complete', paused_complete):
+            with patch.object(child.state.store, 'queued', return_value=[]):
+                task, _ = self.start(work, [event])
+                self.assertEqual(self.req('GET', 'agent/works', user=self.b).status_code, 503)
+            try:
+                self.assertTrue(task_entered.wait(5))
+                self.assertEqual(self.req('GET', 'agent/works', user=self.b).status_code, 503)
+            finally:
+                task_release.set()
+            final = self.wait(task['id'])
+
+        self.assertIn(final['status'], ('completed', 'waiting_input'))
+        self.assertEqual(self.req('GET', 'agent/works', user=self.b).status_code, 200)
+        self.assertEqual(self.req('GET', 'agent/tasks/' + task['id']).json()['task']['status'], final['status'])
+
+    def test_evicted_workspace_honors_durable_invalidation_on_reload(self):
+        hub = self.client.app.state.agent_hub
+        hub.max_open = 1
+        hub.idle_seconds = 60
+        _, event, task = self.schedule()
+        self.assertEqual(self.req('GET', 'agent/works', user=self.b).status_code, 200)
+        self.assertNotIn(self.a['user']['id'], hub.entries)
+        self.assertEqual(self.req('DELETE', 'events/' + event['event_id']).status_code, 200)
+        self.assertNotIn(self.a['user']['id'], hub.entries)
+        recovered = self.req('GET', 'agent/tasks/' + task['id'])
+        self.assertEqual(recovered.status_code, 200)
+        self.assertEqual(recovered.json()['task']['status'], 'failed')
+
+    def test_sqlite_wal_busy_timeout_synchronous_and_metrics_snapshot(self):
+        hub = self.client.app.state.agent_hub
+        with closing(hub.connect()) as conn:
+            self.assertEqual(str(conn.execute('PRAGMA journal_mode').fetchone()[0]).lower(), 'wal')
+            self.assertEqual(conn.execute('PRAGMA busy_timeout').fetchone()[0], 5000)
+            self.assertEqual(conn.execute('PRAGMA synchronous').fetchone()[0], 1)
+
+        health_resp = self.req('GET', 'agent/health')
+        self.assertEqual(health_resp.status_code, 200, health_resp.text)
+        body = health_resp.json()
+        self.assertEqual(body['status'], 'ok')
+        self.assertIn('hub', body)
+
+        # Child workspace SQLite also applies WAL + busy_timeout=5000 + synchronous=NORMAL.
+        child_db = hub.entries[self.a['user']['id']].app.state.store.db
+        mode, timeout_ms, sync_mode = self.client.portal.call(lambda: (
+            str(child_db.execute('PRAGMA journal_mode').fetchone()[0]).lower(),
+            child_db.execute('PRAGMA busy_timeout').fetchone()[0],
+            child_db.execute('PRAGMA synchronous').fetchone()[0],
+        ))
+        self.assertEqual(mode, 'wal')
+        self.assertEqual(timeout_ms, 5000)
+        self.assertEqual(sync_mode, 1)
+
+        snap = body['hub']
+        expected_keys = {
+            'active_workspaces', 'max_workspaces', 'busy_workspaces', 'evicted_count',
+            'idle_seconds', 'rss_mb', 'provider', 'model', 'base_url_host',
+            'amap_enabled', 'wal_enabled', 'sqlite_busy_timeout_ms',
+            'sqlite_synchronous', 'uptime_seconds',
+        }
+        self.assertTrue(expected_keys.issubset(snap.keys()))
+        self.assertEqual(snap['active_workspaces'], 1)
+        self.assertEqual(snap['max_workspaces'], hub.max_open)
+        self.assertEqual(snap['provider'], 'mock')
+        self.assertEqual(snap['model'], 'deterministic-demo')
+        self.assertTrue(snap['wal_enabled'])
+        self.assertEqual(snap['sqlite_busy_timeout_ms'], 5000)
+        self.assertEqual(snap['sqlite_synchronous'], 'NORMAL')
+        self.assertGreater(snap['rss_mb'], 0)
+        for forbidden in ('model_key', 'api_key', 'amap_web_key', 'password'):
+            self.assertNotIn(forbidden, snap)
+
+    def test_expired_idle_workspaces_reaped_after_idle_window(self):
+        hub = self.client.app.state.agent_hub
+        hub.max_open = 2
+        hub.idle_seconds = 60
+        stamp = [1000.0]
+
+        with patch('backend.agent_bridge.monotonic', side_effect=lambda: stamp[0]):
+            self.assertEqual(self.req('GET', 'agent/works').status_code, 200)
+            self.assertEqual(self.req('GET', 'agent/works', user=self.b).status_code, 200)
+            self.assertEqual(len(hub.entries), 2)
+
+            with closing(sqlite3.connect(main.database_path())) as conn, conn:
+                uid, name = str(uuid4()), 'expired_reap_user'
+                conn.execute('INSERT INTO users VALUES (?,?,?,?)', (uid, name, main.PASSWORDS.hash('synthetic-password'), main.now()))
+                third = main.issue_session(conn, uid, name)
+
+            # Advance beyond idle_seconds so both Alice and Bob expire and get reaped on next open.
+            stamp[0] += 120
+            self.assertEqual(self.req('GET', 'agent/works', user=third).status_code, 200)
+            self.assertEqual(list(hub.entries.keys()), [third['user']['id']])
+            self.assertEqual(hub.metrics()['evicted_count'], 2)
 
 
 if __name__ == '__main__':

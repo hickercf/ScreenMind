@@ -3,6 +3,119 @@ package cn.weiguang.app.home
 import org.json.JSONArray
 import org.json.JSONObject
 
+enum class MascotState {
+    SLEEPING,
+    LISTENING,
+    THINKING,
+    ALERTING;
+
+    companion object {
+        fun parse(value: String?): MascotState? = when (value?.uppercase()) {
+            "SLEEPING" -> SLEEPING
+            "LISTENING" -> LISTENING
+            "THINKING" -> THINKING
+            "ALERTING" -> ALERTING
+            else -> null
+        }
+    }
+}
+
+data class AuraDeepLink(
+    val type: String,
+    val label: String,
+    val uri: String,
+    val fallbackUrl: String? = null,
+    val targetId: String? = null,
+) {
+    companion object {
+        fun fromJson(obj: JSONObject) = AuraDeepLink(
+            type = obj.optString("type"),
+            label = obj.optString("label"),
+            uri = obj.optString("uri"),
+            fallbackUrl = obj.optionalText("fallbackUrl") ?: obj.optionalText("fallback_url"),
+            targetId = obj.optionalText("targetId") ?: obj.optionalText("target_id"),
+        )
+
+        fun listFromDetail(detailWire: JSONObject?): List<AuraDeepLink> {
+            if (detailWire == null) return emptyList()
+            val direct = detailWire.optJSONArray("deepLinks").toList { fromJson(it) }
+            if (direct.isNotEmpty()) return direct.filter { it.label.isNotBlank() || it.uri.isNotBlank() }
+            val blocks = detailWire.optJSONArray("detailBlocks") ?: return emptyList()
+            for (i in 0 until blocks.length()) {
+                val block = blocks.optJSONObject(i) ?: continue
+                if (block.optString("blockType") == "DEEP_LINK_ACTIONS") {
+                    val data = block.optJSONObject("data")
+                    val links = (data?.optJSONArray("deepLinks") ?: data?.optJSONArray("links") ?: data?.optJSONArray("actions"))
+                        .toList { fromJson(it) }
+                        .filter { it.label.isNotBlank() || it.uri.isNotBlank() }
+                    if (links.isNotEmpty()) return links
+                }
+            }
+            return emptyList()
+        }
+    }
+}
+
+data class PlanBOption(
+    val id: String,
+    val actionId: String = "APPLY_PLAN_B",
+    val title: String,
+    val subtitle: String = "",
+    val kind: String = "shift_time",
+    val payload: JSONObject = JSONObject(),
+) {
+    companion object {
+        fun fromJson(obj: JSONObject) = PlanBOption(
+            id = obj.optString("id"),
+            actionId = obj.optString("actionId", "APPLY_PLAN_B"),
+            title = obj.optString("title"),
+            subtitle = obj.optString("subtitle"),
+            kind = obj.optString("kind", "shift_time"),
+            payload = obj.optJSONObject("payload") ?: JSONObject(),
+        )
+    }
+}
+
+data class SuppressedRule(
+    val pattern: String,
+    val kind: String,
+    val weight: Double,
+    val hits: Int,
+) {
+    companion object {
+        fun fromJson(obj: JSONObject) = SuppressedRule(
+            pattern = obj.optString("pattern"),
+            kind = obj.optString("kind", "keyword"),
+            weight = obj.optDouble("weight", 0.0),
+            hits = obj.optInt("hits", 0),
+        )
+    }
+}
+
+data class LearningStats(
+    val totalDismissed: Int = 0,
+    val suppressedPatternsCount: Int = 0,
+    val suppressedActiveCardsCount: Int = 0,
+    val precisionGainPct: Int = 0,
+    val noiseThreshold: Double = 0.0,
+    val rules: List<SuppressedRule> = emptyList(),
+) {
+    companion object {
+        fun fromJson(obj: JSONObject?): LearningStats {
+            if (obj == null) return LearningStats()
+            val source = obj.optJSONObject("learningStats") ?: obj
+            return LearningStats(
+                totalDismissed = source.optInt("totalDismissed", 0),
+                suppressedPatternsCount = source.optInt("suppressedPatternsCount", 0),
+                suppressedActiveCardsCount = source.optInt("suppressedActiveCardsCount", 0),
+                precisionGainPct = source.optInt("precisionGainPct", 0),
+                noiseThreshold = source.optDouble("noiseThreshold", 0.0),
+                rules = source.optJSONArray("rules").toList { SuppressedRule.fromJson(it) },
+            )
+        }
+    }
+}
+
 enum class DayMode {
     ACTIVE_TIMELINE,
     EMPTY_EXPLORE,
@@ -163,7 +276,13 @@ data class GapSpot(
     val title: String,
     val subtitle: String,
     val detail: String,
-    val durationMinutes: Int? = null
+    val durationMinutes: Int? = null,
+    val walkMinutes: Int? = null,
+    val distanceMeters: Int? = null,
+    val placeId: String? = null,
+    val address: String? = null,
+    val category: String? = null,
+    val source: String? = null,
 ) {
     companion object {
         fun fromJson(obj: JSONObject) = GapSpot(
@@ -171,7 +290,13 @@ data class GapSpot(
             title = obj.optString("title"),
             subtitle = obj.optString("subtitle"),
             detail = obj.optString("detail"),
-            durationMinutes = obj.optInt("durationMinutes").takeIf { it > 0 }
+            durationMinutes = obj.optInt("durationMinutes").takeIf { it > 0 },
+            walkMinutes = obj.optInt("walkMinutes").takeIf { it > 0 },
+            distanceMeters = obj.optInt("distanceMeters").takeIf { it > 0 },
+            placeId = obj.optionalText("placeId"),
+            address = obj.optionalText("address"),
+            category = obj.optionalText("category"),
+            source = obj.optionalText("source"),
         )
     }
 }
@@ -181,16 +306,20 @@ data class ConnectorInfo(
     val label: String,
     val actionLabel: String? = null,
     val gapHours: String? = null,
-    val gapSpots: List<GapSpot> = emptyList()
+    val gapSpots: List<GapSpot> = emptyList(),
+    val planBOptions: List<PlanBOption> = emptyList(),
 ) {
     companion object {
         fun fromJson(obj: JSONObject?) = obj?.let {
+            val spots = (it.optJSONArray("gapSpots") ?: it.optJSONArray("suggestions")).toList { g -> GapSpot.fromJson(g) }
+            val stateStr = it.optionalText("connectorState") ?: it.optionalText("style")
             ConnectorInfo(
-                connectorState = ConnectorState.parse(it.optString("connectorState")),
+                connectorState = ConnectorState.parse(stateStr),
                 label = it.optString("label"),
                 actionLabel = it.optString("actionLabel").takeIf { s -> s.isNotBlank() },
                 gapHours = it.optString("gapHours").takeIf { s -> s.isNotBlank() },
-                gapSpots = it.optJSONArray("gapSpots").toList { g -> GapSpot.fromJson(g) }
+                gapSpots = spots,
+                planBOptions = it.optJSONArray("planBOptions").toList { p -> PlanBOption.fromJson(p) },
             )
         }
     }
@@ -456,7 +585,9 @@ data class AuraCard(
     val detailBlocks: List<String> = emptyList(),
     val endsAt: String? = null,
     val allDay: Boolean = false,
-    val scheduleDetails: ScheduleCardDetails? = null
+    val scheduleDetails: ScheduleCardDetails? = null,
+    val deepLinks: List<AuraDeepLink> = emptyList(),
+    val sender: String? = null,
 ) {
     fun toSummaryJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -506,7 +637,9 @@ data class AuraCard(
                 detailBlocks = obj.optJSONArray("detailBlocks").toStringList(),
                 endsAt = timing?.optionalText("endAt") ?: obj.optionalText("endsAt"),
                 allDay = timing?.optBoolean("allDay") ?: obj.optBoolean("allDay"),
-                scheduleDetails = ScheduleCardDetails.fromJson(obj.optJSONObject("scheduleDetails"))
+                scheduleDetails = ScheduleCardDetails.fromJson(obj.optJSONObject("scheduleDetails")),
+                deepLinks = (obj.optJSONArray("deepLinks") ?: obj.optJSONArray("deep_links")).toList { AuraDeepLink.fromJson(it) },
+                sender = obj.optionalText("sender"),
             )
         }
     }
@@ -537,7 +670,8 @@ data class AuraFlowState(
     val localContext: HomeLocalContext? = null,
     val simulatedAt: String? = null,
     val focusProgress: Float = 0f,
-    val fromServer: Boolean = false
+    val fromServer: Boolean = false,
+    val mascotState: MascotState? = null,
 ) {
     val activeExplorePreset: ExplorePreset
         get() {
@@ -607,13 +741,36 @@ data class AuraFlowState(
                 val base = fromJson(native)
                 val focus = obj.optJSONObject("nowFocusCard")
                 val wire = JSONObject(obj.toString()).apply { remove("nativeState") }
-                return base.copy(dayMode = DayMode.parse(obj.optString("dayMode")),
-                    timelineIds = obj.optJSONArray("timelineEvents").toList { it.getString("eventId") },
+                val wireMascot = MascotState.parse(obj.optJSONObject("ambientHeader")?.optionalText("mascotState"))
+                    ?: base.mascotState
+                val wireEvents = obj.optJSONArray("timelineEvents").toList { it }
+                val wireConnectorById = wireEvents.associate { ev ->
+                    ev.optString("eventId") to ConnectorInfo.fromJson(ev.optJSONObject("connectorToNext"))
+                }
+                val mergedEvents = base.events.map { card ->
+                    val wireConn = wireConnectorById[card.id]
+                    if (wireConn == null) card
+                    else {
+                        val existing = card.connectorToNext
+                        val mergedConn = if (existing == null) wireConn else existing.copy(
+                            planBOptions = existing.planBOptions.ifEmpty { wireConn.planBOptions },
+                            gapSpots = existing.gapSpots.ifEmpty { wireConn.gapSpots },
+                        )
+                        card.copy(connectorToNext = mergedConn)
+                    }
+                }
+                return base.copy(
+                    dayMode = DayMode.parse(obj.optString("dayMode")),
+                    events = mergedEvents,
+                    timelineIds = wireEvents.map { it.getString("eventId") },
                     focusId = focus?.optionalText("eventId"), focusAt = focus?.optionalText("countdownTargetIso"),
                     focusInProgress = focus?.optString("timeStatus") == "IN_PROGRESS",
                     localContext = obj.optJSONObject("homeContext")?.let(HomeLocalContext::fromJson),
                     simulatedAt = obj.optionalText("simulatedAt"),
-                    focusProgress = focus?.optDouble("progressRatio", 0.0)?.toFloat() ?: 0f, wireJson = wire.toString(2))
+                    focusProgress = focus?.optDouble("progressRatio", 0.0)?.toFloat() ?: 0f,
+                    wireJson = wire.toString(2),
+                    mascotState = wireMascot,
+                )
             }
             val presetsObj = obj.optJSONObject("explorePresets")
             val presetsMap = mutableMapOf<String, List<ExplorePreset>>()
@@ -644,7 +801,9 @@ data class AuraFlowState(
                 dailyFootprint = obj.optString("dailyFootprint").takeIf { it.isNotBlank() && !obj.isNull("dailyFootprint") },
                 dismissedIds = obj.optJSONArray("dismissedIds").toStringList().toSet(),
                 wireJson = if (obj.optBoolean("showcaseMode")) obj.toString(2) else null,
-                fromServer = true
+                fromServer = true,
+                mascotState = MascotState.parse(obj.optionalText("mascotState"))
+                    ?: MascotState.parse(obj.optJSONObject("ambientHeader")?.optionalText("mascotState")),
             )
         }
     }

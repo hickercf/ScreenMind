@@ -8,32 +8,36 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -46,13 +50,11 @@ import cn.weiguang.app.capture.CaptureRuntime
 import cn.weiguang.app.data.LocalDecision
 import cn.weiguang.app.data.LocalEvent
 import cn.weiguang.app.home.*
-import cn.weiguang.app.ui.SakuraStatusCard
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import kotlin.math.roundToInt
 
 @Composable
 fun AuraFlowHomeScreen(
@@ -62,11 +64,13 @@ fun AuraFlowHomeScreen(
     onImage: () -> Unit,
     onCalendar: () -> Unit,
     onAgent: () -> Unit,
+    onPrivacy: () -> Unit = {},
     sharedClue: @Composable () -> Unit = {},
 ) {
     val session by model.session.collectAsStateWithLifecycle()
     val captureStatus by CaptureRuntime.status.collectAsStateWithLifecycle()
     val captureGrant by model.captureGrant.collectAsStateWithLifecycle()
+    val privacyStats by model.privacyStats.collectAsStateWithLifecycle()
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle, session?.accountKey) {
@@ -100,11 +104,20 @@ fun AuraFlowHomeScreen(
     var alertSheetCardId by remember { mutableStateOf<String?>(null) }
     var showDirector by remember { mutableStateOf(false) }
     var archivedExpanded by remember { mutableStateOf(false) }
+    var liveHistoryExpanded by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
 
     // Particle FX trigger state
     var fxKey by remember { mutableIntStateOf(0) }
     var fxColor by remember { mutableStateOf(AuraColors.Travel) }
     var fxVapor by remember { mutableStateOf(false) }
+
+    val triggerMistDismiss: (String) -> Unit = { cardId ->
+        fxColor = AuraColors.Explore
+        fxVapor = true
+        fxKey += 1
+        model.homeDismissMisjudgment(cardId)
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -115,6 +128,7 @@ fun AuraFlowHomeScreen(
 
     val activeDetailCard = sdui.findCard(activeDetailId)
     var detailWire by remember(session?.accountKey, activeDetailId) { mutableStateOf<JSONObject?>(null) }
+    val detailDeepLinks = remember(detailWire) { AuraDeepLink.listFromDetail(detailWire) }
     LaunchedEffect(session?.accountKey, activeDetailId, activeDetailCard, sdui.timelineIds != null) {
         val account = session?.accountKey ?: return@LaunchedEffect
         val id = activeDetailId ?: return@LaunchedEffect
@@ -141,151 +155,237 @@ fun AuraFlowHomeScreen(
             venueResults = ScheduleVenueResults(emptyList(), "", "暂时无法获取推荐，请稍后重试。")
         }
     }
-    val effectiveThemeKey = activeDetailCard?.themeKey ?: model.homePillTheme ?: if (sdui.showcaseMode) sdui.activeTheme else agenda.today.firstOrNull()?.card?.themeKey ?: "explore"
-    val palette = auraPalette(effectiveThemeKey)
+    val effectiveThemeKey by remember(activeDetailCard, model.homePillTheme, sdui.showcaseMode, sdui.activeTheme, agenda) {
+        derivedStateOf {
+            activeDetailCard?.themeKey ?: model.homePillTheme
+                ?: if (sdui.showcaseMode) sdui.activeTheme
+                else agenda.today.firstOrNull()?.card?.themeKey ?: "explore"
+        }
+    }
+    val alertCard by remember(sdui) {
+        derivedStateOf {
+            sdui.events.firstOrNull { it.connectorToNext?.connectorState == ConnectorState.ALERT_PULSE }
+        }
+    }
+    val hasRunningAgent by remember(model.agentTasks) {
+        derivedStateOf {
+            model.agentTasks.any { it.optString("status") in setOf("queued", "running") }
+        }
+    }
+    val resolvedMascotState by remember(
+        sdui.mascotState,
+        alertCard,
+        model.homePillActive,
+        model.busy,
+        hasRunningAgent,
+        captureGrant,
+        captureStatus.connected,
+        sdui.dayMode,
+        agenda,
+    ) {
+        derivedStateOf {
+            val serverMascot = sdui.mascotState
+            when {
+                alertCard != null -> MascotState.ALERTING
+                model.homePillActive || model.busy || hasRunningAgent -> MascotState.THINKING
+                captureGrant != null && captureGrant?.paused == false && captureStatus.connected -> MascotState.LISTENING
+                serverMascot != null -> serverMascot
+                sdui.dayMode == DayMode.REST_MODE || (!sdui.showcaseMode && agenda.today.isEmpty()) -> MascotState.SLEEPING
+                else -> MascotState.SLEEPING
+            }
+        }
+    }
 
-    val pillSensing = model.homePillActive || model.busy
+    val pillSensing = model.homePillActive || model.busy || hasRunningAgent
     val pillSensingText = when {
         model.homePillActive -> model.homePillText
-        model.busy -> "正在同步线索和日程"
+        hasRunningAgent -> "SuperAgent 正在整理线索并校验冲突…"
+        model.busy -> "正在同步线索与 AuraFlow 日程"
         else -> ""
     }
-    val pillIdleText = when {
-        captureGrant != null && captureGrant?.paused == false && captureStatus.connected ->
-            "正在本机记录聊天 · ${captureGrant?.title.orEmpty()}"
-        sdui.showcaseMode -> "正在查看示例日程"
-        agenda.today.isEmpty() -> "添加日程，或从截图导入线索。"
-        else -> agenda.today.first().card.title
+    val mascotTitle = when (resolvedMascotState) {
+        MascotState.ALERTING -> "行程变动预警"
+        MascotState.THINKING -> "正在更新"
+        MascotState.LISTENING -> "正在端侧记录聊天"
+        MascotState.SLEEPING -> if (sdui.showcaseMode) "AuraFlow 全场景示例"
+            else if (agenda.today.isEmpty()) "今天没有安排 · 小助手静静守候"
+            else "今日行程 · 灵枢守候中"
+    }
+    val mascotDetail = when (resolvedMascotState) {
+        MascotState.ALERTING -> alertCard?.connectorToNext?.label ?: "监测到行程异常，点此查看 B 计划"
+        MascotState.THINKING -> pillSensingText
+        MascotState.LISTENING -> "已连接本机 OCR · ${captureGrant?.title.orEmpty()}（敏感信息本地脱敏）"
+        MascotState.SLEEPING -> when {
+            sdui.showcaseMode -> "点击卡片查看 3D 凭证，或点击「示例日程」切换场景"
+            agenda.today.isEmpty() -> "添加日程，或导入聊天截图，小助手会自动为你排程。"
+            else -> "下一项：${agenda.today.first().card.time} ${agenda.today.first().card.title}"
+        }
+    }
+
+    val dateTitle = remember(now) { DateTimeFormatter.ofPattern("M月d日").format(now) }
+    val weekday = remember(now) { DateTimeFormatter.ofPattern("EEEE", java.util.Locale.SIMPLIFIED_CHINESE).format(now) }
+    val todaySummary by remember(sdui, agenda) {
+        derivedStateOf {
+            val todayCards = if (sdui.showcaseMode) sdui.events else (agenda.today + agenda.unscheduled).map { it.card }
+            val proposalCount = todayCards.count { it.lifecycleStage == LifecycleStage.PROPOSAL }
+            "$weekday · ${todayCards.size} 项安排${if (proposalCount > 0) " · $proposalCount 项待确认" else ""}"
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        KineticAuroraBackground(themeKey = "dining", modifier = Modifier.matchParentSize())
+        KineticAuroraBackground(themeKey = effectiveThemeKey, modifier = Modifier.matchParentSize())
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            val dateTitle = DateTimeFormatter.ofPattern("M月d日").format(now)
-            val weekday = DateTimeFormatter.ofPattern("EEEE", java.util.Locale.SIMPLIFIED_CHINESE).format(now)
-            val todayCards = if (sdui.showcaseMode) sdui.events else (agenda.today + agenda.unscheduled).map { it.card }
-            val proposalCount = todayCards.count { it.lifecycleStage == LifecycleStage.PROPOSAL }
-            Row(
-                modifier = Modifier.fillMaxWidth().testTag("home-date"),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(dateTitle, color = AuraColors.TextPrimary, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                    Text("$weekday · ${todayCards.size} 项安排${if (proposalCount > 0) " · $proposalCount 项待确认" else ""}",
-                        color = AuraColors.TextSecondary, fontSize = 12.sp)
-                }
-                localContext?.let {
-                    HomeWeatherButton(it, enabled = !model.busy) { showCityDialog = true }
-                }
-            }
-            sharedClue()
-            if (!sdui.showcaseMode) {
-                SakuraStatusCard(
-                    title = if (pillSensing) "正在更新" else if (agenda.today.isEmpty()) "今天没有安排" else "今日行程",
-                    detail = if (pillSensing) pillSensingText else pillIdleText,
-                    active = pillSensing || captureStatus.connected && captureGrant?.paused == false
-                )
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ActionGlassChip("示例日程", Icons.Outlined.Tune, AuraColors.Rose, !model.busy, onClick = { showDirector = true })
-                    ActionGlassChip(if (sdui.dayMode == DayMode.EMPTY_EXPLORE) "查看时间轴" else "看看附近",
-                        Icons.Outlined.Explore, AuraColors.Explore, !model.busy, onClick = {
-                            val nextMode = if (sdui.dayMode == DayMode.EMPTY_EXPLORE) "ACTIVE_TIMELINE" else "EMPTY_EXPLORE"
-                            model.homeSetDayMode(nextMode)
-                        })
+            item(key = "home-date-header", contentType = "header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().testTag("home-date"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(dateTitle, color = AuraColors.TextPrimary, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        Text(todaySummary, color = AuraColors.TextSecondary, fontSize = 12.sp)
+                    }
+                    localContext?.let {
+                        HomeWeatherButton(it, enabled = !model.busy) { showCityDialog = true }
+                    }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (!sdui.showcaseMode) ActionGlassChip("＋ 添加日程", Icons.Outlined.EventAvailable,
-                    AuraColors.Rose, !model.busy, onClick = { model.openEditor(EditorDraft(type = "schedule")) })
-                ActionGlassChip(
-                    label = "云端事项",
-                    icon = Icons.Outlined.Cloud,
-                    accent = AuraColors.Rose,
-                    enabled = !model.busy && session?.endpoint != "offline",
-                    modifier = Modifier.testTag("open-agent"),
-                    onClick = onAgent
-                )
-                ActionGlassChip(
-                    label = "导入截图",
-                    icon = Icons.Outlined.ImageSearch,
-                    accent = AuraColors.Rose,
-                    enabled = !model.busy,
-                    onClick = onImage
-                )
-                ActionGlassChip("导入日历", Icons.Outlined.DateRange, AuraColors.Office, !model.busy, onClick = onCalendar)
-                ActionGlassChip(
-                    label = if (sdui.showcaseMode) "返回我的日程" else "体验示例",
-                    icon = Icons.Outlined.Bolt,
-                    accent = AuraColors.Explore,
-                    enabled = !model.busy,
-                    onClick = { model.homeSimulate(if (sdui.showcaseMode) "exit_showcase" else "load_showcase") }
-                )
+            item(key = "home-shared-clue", contentType = "shared-clue") {
+                sharedClue()
+            }
+
+            item(key = "home-mascot-header", contentType = "mascot-header") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AuraMascotHeader(
+                        state = resolvedMascotState,
+                        title = mascotTitle,
+                        detail = mascotDetail,
+                        privacyStats = privacyStats,
+                        onAlertClick = alertCard?.let { card -> { alertSheetCardId = card.id } },
+                        onPrivacyClick = onPrivacy,
+                    )
+                    if (sdui.showcaseMode) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ActionGlassChip("示例日程", Icons.Outlined.Tune, AuraColors.Rose, !model.busy, onClick = { showDirector = true })
+                            ActionGlassChip(if (sdui.dayMode == DayMode.EMPTY_EXPLORE) "查看时间轴" else "看看附近",
+                                Icons.Outlined.Explore, AuraColors.Explore, !model.busy, onClick = {
+                                    val nextMode = if (sdui.dayMode == DayMode.EMPTY_EXPLORE) "ACTIVE_TIMELINE" else "EMPTY_EXPLORE"
+                                    model.homeSetDayMode(nextMode)
+                                })
+                        }
+                    }
+                }
+            }
+
+            item(key = "home-action-chips", contentType = "action-chips") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (!sdui.showcaseMode) ActionGlassChip("＋ 添加日程", Icons.Outlined.EventAvailable,
+                        AuraColors.Rose, !model.busy, onClick = { model.openEditor(EditorDraft(type = "schedule")) })
+                    ActionGlassChip(
+                        label = "云端事项",
+                        icon = Icons.Outlined.Cloud,
+                        accent = AuraColors.Rose,
+                        enabled = !model.busy && session?.endpoint != "offline",
+                        modifier = Modifier.testTag("open-agent"),
+                        onClick = onAgent
+                    )
+                    ActionGlassChip(
+                        label = "导入截图",
+                        icon = Icons.Outlined.ImageSearch,
+                        accent = AuraColors.Rose,
+                        enabled = !model.busy,
+                        onClick = onImage
+                    )
+                    ActionGlassChip("导入日历", Icons.Outlined.DateRange, AuraColors.Office, !model.busy, onClick = onCalendar)
+                    ActionGlassChip(
+                        label = if (sdui.showcaseMode) "返回我的日程" else "体验示例",
+                        icon = Icons.Outlined.Bolt,
+                        accent = AuraColors.Explore,
+                        enabled = !model.busy,
+                        onClick = { model.homeSimulate(if (sdui.showcaseMode) "exit_showcase" else "load_showcase") }
+                    )
+                }
             }
 
             // =================================================================
             // MACRO DAY MODE DISPATCHER (L0)
             // =================================================================
             if (!sdui.showcaseMode && sdui.dayMode == DayMode.REST_MODE) {
-                RestModeView(dateTitle, { model.homeSetDayMode("EMPTY_EXPLORE") }, { model.homeSetDayMode("ACTIVE_TIMELINE") })
+                item(key = "live-rest-mode", contentType = "rest-mode") {
+                    RestModeView(dateTitle, { model.homeSetDayMode("EMPTY_EXPLORE") }, { model.homeSetDayMode("ACTIVE_TIMELINE") })
+                }
             } else if (!sdui.showcaseMode && sdui.dayModeOverride == "EMPTY_EXPLORE") {
-                Text("当前没有可用的漫游路线。", color = AuraColors.TextSecondary)
-                TextButton(onClick = { model.homeSetDayMode("ACTIVE_TIMELINE") }) { Text("返回日程") }
+                item(key = "live-empty-explore", contentType = "empty-explore") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("当前没有可用的漫游路线。", color = AuraColors.TextSecondary)
+                        TextButton(onClick = { model.homeSetDayMode("ACTIVE_TIMELINE") }) { Text("返回日程") }
+                    }
+                }
             } else if (!sdui.showcaseMode) {
-                HomeAgendaView(agenda, now, { activeDetailId = it.id },
+                homeAgendaItems(
+                    agenda = agenda,
+                    now = now,
+                    historyExpanded = liveHistoryExpanded,
+                    onToggleHistory = { liveHistoryExpanded = !liveHistoryExpanded },
+                    onDetail = { activeDetailId = it.id },
                     onDraft = { title, at -> model.openEditor(EditorDraft(title, type = "schedule", occurredAt = at?.toInstant()?.toString())) },
-                    onDismiss = { model.homeDismissMisjudgment(it) },
+                    onDismiss = triggerMistDismiss,
                     onReminder = model::homeDismissReminder,
                     homeContext = localContext,
                     onPlace = { placeEventId = it.id },
                     onEstimate = { from, to -> model.homeEstimateWalk(from, to) },
                     estimating = model.busy,
+                    onOpenAlertSheet = { alertSheetCardId = it },
+                    onOpenGapSheet = { gapSheetCardId = it },
                     onShift = { item ->
                         val source = events.find { it.eventId == item.card.sourceEventId }
                         if (source != null && item.card.sourceWorkId == null) {
                             model.edit(source)
                             model.editor?.let { it.draft = it.draft.copy(occurredAt = item.start(now.zone)?.plusMinutes(30)?.toInstant()?.toString()) }
                         } else activeDetailId = item.card.id
-                    })
+                    },
+                )
             } else when (sdui.dayMode) {
-                DayMode.EMPTY_EXPLORE -> EmptyExploreView(
-                    state = sdui,
-                    onToggleWeather = {
-                        model.homeSetWeather(if (sdui.weatherContext.mode == "sunny") "rainy" else "sunny")
-                    },
-                    onAdopt = {
-                        fxColor = AuraColors.Explore
-                        fxVapor = false
-                        fxKey += 1
-                        model.homeAdoptExplore()
-                    },
-                    onCycle = { model.homeCycleExplore() },
-                    onRest = { model.homeSetDayMode("REST_MODE") },
-                    onLoadShowcase = { model.homeSimulate("load_showcase") }
-                )
+                DayMode.EMPTY_EXPLORE -> item(key = "showcase-empty-explore", contentType = "empty-explore") {
+                    EmptyExploreView(
+                        state = sdui,
+                        onToggleWeather = {
+                            model.homeSetWeather(if (sdui.weatherContext.mode == "sunny") "rainy" else "sunny")
+                        },
+                        onAdopt = {
+                            fxColor = AuraColors.Explore
+                            fxVapor = false
+                            fxKey += 1
+                            model.homeAdoptExplore()
+                        },
+                        onCycle = { model.homeCycleExplore() },
+                        onRest = { model.homeSetDayMode("REST_MODE") },
+                        onLoadShowcase = { model.homeSimulate("load_showcase") }
+                    )
+                }
 
-                DayMode.REST_MODE -> RestModeView(
-                    dateTitle = dateTitle,
-                    onWakeExplore = { model.homeSetDayMode("EMPTY_EXPLORE") },
-                    onRestoreTimeline = {
-                        if (sdui.events.isEmpty()) model.homeSimulate("load_showcase")
-                        else model.homeSetDayMode("ACTIVE_TIMELINE")
-                    }
-                )
+                DayMode.REST_MODE -> item(key = "showcase-rest-mode", contentType = "rest-mode") {
+                    RestModeView(
+                        dateTitle = dateTitle,
+                        onWakeExplore = { model.homeSetDayMode("EMPTY_EXPLORE") },
+                        onRestoreTimeline = {
+                            if (sdui.events.isEmpty()) model.homeSimulate("load_showcase")
+                            else model.homeSetDayMode("ACTIVE_TIMELINE")
+                        }
+                    )
+                }
 
-                DayMode.ACTIVE_TIMELINE -> ActiveTimelineView(
+                DayMode.ACTIVE_TIMELINE -> activeTimelineItems(
                     state = sdui,
                     countdownSec = sdui.focusAt?.let { java.time.Duration.between(sdui.simulatedAt?.let(Instant::parse) ?: now.toInstant(), Instant.parse(it)).seconds.coerceAtLeast(0).toInt() }
                         ?: if (sdui.timelineIds == null) 2 * 3600 + 14 * 60 else 0,
@@ -296,24 +396,23 @@ fun AuraFlowHomeScreen(
                     onResolveConflict = { model.homeResolveConflict(it) },
                     onOpenGapSheet = { gapSheetCardId = it },
                     onOpenAlertSheet = { alertSheetCardId = it },
-                    onVaporizeCard = { cardId ->
-                        fxColor = AuraColors.Explore
-                        fxVapor = true
-                        fxKey += 1
-                        model.homeDismissMisjudgment(cardId)
-                    }
+                    onVaporizeCard = triggerMistDismiss,
                 )
             }
 
             if (session?.endpoint == "offline") {
-                Text(
-                    "当前为离线体验，线索保存在本机。",
-                    color = AuraColors.TextSecondary,
-                    fontSize = 11.5.sp
-                )
+                item(key = "offline-hint", contentType = "footer") {
+                    Text(
+                        "当前为离线体验，线索保存在本机。",
+                        color = AuraColors.TextSecondary,
+                        fontSize = 11.5.sp
+                    )
+                }
             }
 
-            Spacer(Modifier.height(16.dp))
+            item(key = "home-bottom-spacer", contentType = "spacer") {
+                Spacer(Modifier.height(16.dp))
+            }
         }
 
         // Particle Burst / Vaporization Overlay
@@ -343,7 +442,7 @@ fun AuraFlowHomeScreen(
             } },
             onConfirm = { model.homeConfirmCard(card.id) },
             onComplete = { model.homeCompleteCard(card.id); activeDetailId = null },
-            onDismiss = { model.homeDismissMisjudgment(card.id); activeDetailId = null },
+            onDismiss = { triggerMistDismiss(card.id); activeDetailId = null },
             place = place,
             venueResults = venueResults,
             onVenueRetry = recommendationAccount?.takeIf { venueQuery != null }?.let { { venueAttempt++ } },
@@ -352,7 +451,9 @@ fun AuraFlowHomeScreen(
             },
             onPlace = localContext?.takeIf { card.lifecycleStage != LifecycleStage.ARCHIVED }?.let {
                 { activeDetailId = null; placeEventId = card.id }
-            })
+            },
+            deepLinks = detailDeepLinks,
+            onToast = { model.message = it })
     } else if (activeDetailCard != null) {
         val header = detailWire?.optJSONObject("header")
         val noPlans = detailWire?.let { it.optString("lifecycleStage") == "PROPOSAL" && it.isNull("stickyDock") } == true
@@ -375,16 +476,12 @@ fun AuraFlowHomeScreen(
             },
             onToggleChecklist = { idx -> model.homeToggleChecklist(activeDetailCard.id, idx) },
             onToggleNote = { idx -> model.homeToggleNote(activeDetailCard.id, idx) },
-            onVaporizeMisjudgment = {
-                fxColor = AuraColors.Explore
-                fxVapor = true
-                fxKey += 1
-                model.homeDismissMisjudgment(activeDetailCard.id)
-            },
+            onVaporizeMisjudgment = { triggerMistDismiss(activeDetailCard.id) },
             onOpenSourceClue = { evId ->
                 events.find { it.eventId == evId }?.let { model.edit(it) }
             },
             onOpenAgent = onAgent,
+            deepLinks = detailDeepLinks,
             onToast = { model.message = it }
         )
     } else if (activeDetailId != null) {
@@ -421,7 +518,8 @@ fun AuraFlowHomeScreen(
         GapSuggestionSheet(
             afterCard = card,
             onDismiss = { gapSheetCardId = null },
-            onInsertSpot = { spot -> model.homeInsertGapSpot(card.id, spot) }
+            onInsertSpot = { spot -> model.homeInsertGapSpot(card.id, spot) },
+            onToast = { model.message = it },
         )
     }
 
@@ -430,7 +528,8 @@ fun AuraFlowHomeScreen(
         AlertPlanBSheet(
             card = card,
             onDismiss = { alertSheetCardId = null },
-            onApplyChoice = { choice -> model.homeApplyPlanB(card.id, choice) }
+            onApplyChoice = { choice -> model.homeApplyPlanB(card.id, choice) },
+            onApplyOption = { option -> model.homeApplyPlanBOption(card.id, option) },
         )
     }
 
@@ -479,8 +578,7 @@ private fun ActionGlassChip(
     }
 }
 
-@Composable
-private fun ActiveTimelineView(
+private fun LazyListScope.activeTimelineItems(
     state: AuraFlowState,
     countdownSec: Int,
     archivedExpanded: Boolean,
@@ -494,52 +592,54 @@ private fun ActiveTimelineView(
 ) {
     // 1. Auto-Collapsed Archived Pill (Stage D)
     if (state.archivedEvents.isNotEmpty()) {
-        val firstArch = state.archivedEvents.first()
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(AuraColors.CardSolidTop)
-                    .border(1.dp, AuraColors.Hairline, RoundedCornerShape(16.dp))
-                    .clickable(onClick = onToggleArchived)
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(AuraColors.TextMuted))
-                    Text(
-                        "已完成 ${state.archivedEvents.size} 项日程 · ${firstArch.time} ${firstArch.title}",
-                        color = AuraColors.TextSecondary,
-                        fontSize = 11.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Text(if (archivedExpanded) "▴" else "▾", color = AuraColors.TextSecondary, fontSize = 12.sp)
-            }
-            if (archivedExpanded) {
-                state.archivedEvents.forEach { arch ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(AuraColors.CardSolidTop)
-                            .border(1.dp, AuraColors.Hairline, RoundedCornerShape(16.dp))
-                            .clickable { onOpenDetail(arch.id) }
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("${arch.time} - ${arch.endTime}", color = AuraColors.TextMuted, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
-                            Text("已完成", color = AuraColors.TextMuted, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
-                        }
-                        Text(arch.summary, color = AuraColors.TextSecondary, fontSize = 11.5.sp, lineHeight = 17.sp)
+        item(key = "showcase-archived", contentType = "archived") {
+            val firstArch = state.archivedEvents.first()
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(AuraColors.CardSolidTop)
+                        .border(1.dp, AuraColors.Hairline, RoundedCornerShape(16.dp))
+                        .clickable(onClick = onToggleArchived)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(AuraColors.TextMuted))
+                        Text(
+                            "已完成 ${state.archivedEvents.size} 项日程 · ${firstArch.time} ${firstArch.title}",
+                            color = AuraColors.TextSecondary,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
+                    Text(if (archivedExpanded) "▴" else "▾", color = AuraColors.TextSecondary, fontSize = 12.sp)
                 }
-                state.dailyFootprint?.let { fp ->
-                    Text("✦ $fp", color = AuraColors.TextMuted, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 6.dp))
+                if (archivedExpanded) {
+                    state.archivedEvents.forEach { arch ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(AuraColors.CardSolidTop)
+                                .border(1.dp, AuraColors.Hairline, RoundedCornerShape(16.dp))
+                                .clickable { onOpenDetail(arch.id) }
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("${arch.time} - ${arch.endTime}", color = AuraColors.TextMuted, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
+                                Text("已完成", color = AuraColors.TextMuted, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
+                            }
+                            Text(arch.summary, color = AuraColors.TextSecondary, fontSize = 11.5.sp, lineHeight = 17.sp)
+                        }
+                    }
+                    state.dailyFootprint?.let { fp ->
+                        Text("✦ $fp", color = AuraColors.TextMuted, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 6.dp))
+                    }
                 }
             }
         }
@@ -549,77 +649,81 @@ private fun ActiveTimelineView(
     val focus = if (state.timelineIds != null) state.findCard(state.focusId)
         else state.events.find { it.id == "evt_travel_outbound" } ?: state.events.firstOrNull()
     if (focus != null) {
-        val focusPalette = auraPalette(focus.themeKey)
-        val focusConfirmed = focus.lifecycleStage == LifecycleStage.CONFIRMED
-        val infinite = rememberInfiniteTransition(label = "nowBreathe")
-        val glowAlpha by infinite.animateFloat(
-            initialValue = 0.28f,
-            targetValue = 0.62f,
-            animationSpec = infiniteRepeatable(tween(2100), RepeatMode.Reverse),
-            label = "nowGlow"
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("此刻焦点", color = AuraColors.TextSecondary, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
-                Text(
-                    if (focusConfirmed) "查看详情" else "查看方案",
-                    color = focusPalette.accent,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.SansSerif
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Brush.linearGradient(listOf(AuraColors.CardNowTop, AuraColors.CardNowBottom)))
-                    .border(1.dp, focusPalette.accent.copy(alpha = glowAlpha), RoundedCornerShape(24.dp))
-                    .clickable { onOpenDetail(focus.id) }
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(focus.time, color = focusPalette.accent, fontSize = 12.sp, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold)
-                            Text("·", color = AuraColors.TextMuted)
+        item(key = "showcase-focus-${focus.id}", contentType = "focus-card") {
+            val focusPalette = auraPalette(focus.themeKey)
+            val focusConfirmed = focus.lifecycleStage == LifecycleStage.CONFIRMED
+            val focusBg = remember { Brush.linearGradient(listOf(AuraColors.CardNowTop, AuraColors.CardNowBottom)) }
+            val progressBrush = remember(focusPalette) { Brush.horizontalGradient(listOf(focusPalette.accent, focusPalette.alt)) }
+            val infinite = rememberInfiniteTransition(label = "nowBreathe")
+            val glowAlpha by infinite.animateFloat(
+                initialValue = 0.28f,
+                targetValue = 0.62f,
+                animationSpec = infiniteRepeatable(tween(2100), RepeatMode.Reverse),
+                label = "nowGlow"
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("此刻焦点", color = AuraColors.TextSecondary, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
+                    Text(
+                        if (focusConfirmed) "查看详情" else "查看方案",
+                        color = focusPalette.accent,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.SansSerif
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(focusBg)
+                        .border(1.dp, focusPalette.accent.copy(alpha = glowAlpha), RoundedCornerShape(24.dp))
+                        .clickable { onOpenDetail(focus.id) }
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(focus.time, color = focusPalette.accent, fontSize = 12.sp, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold)
+                                Text("·", color = AuraColors.TextMuted)
+                                Text(
+                                    when {
+                                        state.focusInProgress -> "进行中"
+                                        focusConfirmed -> "已确认"
+                                        else -> "待确认"
+                                    },
+                                    color = AuraColors.TextSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(focus.title, color = AuraColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(focus.subtitle, color = AuraColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                when {
-                                    state.focusInProgress -> "进行中"
-                                    focusConfirmed -> "已确认"
-                                    else -> "待确认"
-                                },
-                                color = AuraColors.TextSecondary,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                formatCountdownHms(countdownSec),
+                                color = focusPalette.accent,
+                                fontSize = 13.5.sp,
+                                fontFamily = FontFamily.SansSerif,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(if (state.focusInProgress) "后结束" else "后开始", color = AuraColors.TextSecondary, fontSize = 10.sp)
+                        }
+                    }
+                    if (state.focusProgress > 0f) {
+                        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(AuraColors.Tint)) {
+                            Box(
+                                Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(state.focusProgress.coerceIn(0f, 1f))
+                                    .clip(CircleShape)
+                                    .background(progressBrush)
                             )
                         }
-                        Spacer(Modifier.height(3.dp))
-                        Text(focus.title, color = AuraColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(focus.subtitle, color = AuraColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            formatCountdownHms(countdownSec),
-                            color = focusPalette.accent,
-                            fontSize = 13.5.sp,
-                            fontFamily = FontFamily.SansSerif,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(if (state.focusInProgress) "后结束" else "后开始", color = AuraColors.TextSecondary, fontSize = 10.sp)
-                    }
-                }
-                if (state.focusProgress > 0f) {
-                    Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(AuraColors.Tint)) {
-                        Box(
-                            Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth(state.focusProgress.coerceIn(0f, 1f))
-                                .clip(CircleShape)
-                                .background(Brush.horizontalGradient(listOf(focusPalette.accent, focusPalette.alt)))
-                        )
                     }
                 }
             }
@@ -627,64 +731,70 @@ private fun ActiveTimelineView(
     }
 
     // 3. Luminous Vertical Timeline + 4 Dynamic Connector States
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val timeline = (state.timelineIds?.mapNotNull(state::findCard) ?: state.events).distinctBy { it.id }
+    item(key = "showcase-timeline-header", contentType = "section-header") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("今日日程", color = AuraColors.TextSecondary, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
             Text("点击卡片展开 · 虚框左滑雾化", color = AuraColors.TextMuted, fontSize = 10.sp)
         }
+    }
 
+    itemsIndexed(
+        items = timeline,
+        key = { _, ev -> "showcase-${ev.id}" },
+        contentType = { _, _ -> "timeline-node" },
+    ) { index, ev ->
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val timeline = state.timelineIds?.mapNotNull(state::findCard) ?: state.events
-            timeline.forEachIndexed { index, ev ->
-                TimelineCardNode(
-                    card = ev,
-                    onClick = { onOpenDetail(ev.id) },
-                    onDismissReminder = { onDismissReminder(ev.id) },
-                    onVaporize = { onVaporizeCard(ev.id) }
-                )
+            TimelineCardNode(
+                card = ev,
+                onClick = { onOpenDetail(ev.id) },
+                onDismissReminder = { onDismissReminder(ev.id) },
+                onVaporize = { onVaporizeCard(ev.id) }
+            )
 
-                // Dynamic Connector Line to Next Node
-                ev.connectorToNext?.takeIf { index < timeline.lastIndex && state.events.indexOf(ev) + 1 == state.events.indexOf(timeline[index+1]) }?.let { conn ->
-                    TimelineConnectorRow(
-                        connector = conn,
-                        onResolveConflict = { onResolveConflict(ev.id) },
-                        onOpenGap = { onOpenGapSheet(ev.id) },
-                        onOpenAlert = { onOpenAlertSheet(ev.id) }
-                    )
-                }
+            // Dynamic Connector Line to Next Node
+            ev.connectorToNext?.takeIf { index < timeline.lastIndex && state.events.indexOf(ev) + 1 == state.events.indexOf(timeline[index + 1]) }?.let { conn ->
+                TimelineConnectorRow(
+                    connector = conn,
+                    onResolveConflict = { onResolveConflict(ev.id) },
+                    onOpenGap = { onOpenGapSheet(ev.id) },
+                    onOpenAlert = { onOpenAlertSheet(ev.id) }
+                )
             }
         }
     }
 
     // 4. Cross-Day Relay Anchor (Bottom of Timeline)
     state.crossDayRelay?.let { relay ->
-        val relayConfirmed = relay.lifecycleStage == LifecycleStage.CONFIRMED
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(if (relayConfirmed) AuraColors.Travel.copy(alpha = 0.10f) else AuraColors.CardSolidTop)
-                .then(
-                    if (relayConfirmed) Modifier.border(1.dp, AuraColors.Travel.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
-                    else Modifier.dashedBorder(1.dp, AuraColors.HairlineStrong, 18.dp)
-                )
-                .clickable { onOpenDetail(relay.id) }
-                .padding(horizontal = 14.dp, vertical = 11.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(if (relayConfirmed) AuraColors.Travel else AuraColors.TextSecondary))
-                Text(
-                    "${relay.time.substringBefore(' ')}返程 · ${relay.title.substringBefore('·').trim()} · ${if (relayConfirmed) relay.subtitle else "未订票（提前48h唤醒）"}",
-                    color = AuraColors.TextSecondary,
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        item(key = "showcase-relay-${relay.id}", contentType = "relay") {
+            val relayConfirmed = relay.lifecycleStage == LifecycleStage.CONFIRMED
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (relayConfirmed) AuraColors.Travel.copy(alpha = 0.10f) else AuraColors.CardSolidTop)
+                    .then(
+                        if (relayConfirmed) Modifier.border(1.dp, AuraColors.Travel.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                        else Modifier.dashedBorder(1.dp, AuraColors.HairlineStrong, 18.dp)
+                    )
+                    .clickable { onOpenDetail(relay.id) }
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (relayConfirmed) AuraColors.Travel else AuraColors.TextSecondary))
+                    Text(
+                        "${relay.time.substringBefore(' ')}返程 · ${relay.title.substringBefore('·').trim()} · ${if (relayConfirmed) relay.subtitle else "未订票（提前48h唤醒）"}",
+                        color = AuraColors.TextSecondary,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(if (relayConfirmed) "查看 ↗" else "选票 →", color = AuraColors.Travel, fontSize = 10.5.sp, fontFamily = FontFamily.SansSerif)
             }
-            Spacer(Modifier.width(8.dp))
-            Text(if (relayConfirmed) "查看 ↗" else "选票 →", color = AuraColors.Travel, fontSize = 10.5.sp, fontFamily = FontFamily.SansSerif)
         }
     }
 }
@@ -701,14 +811,27 @@ internal fun TimelineCardNode(
     val palette = auraPalette(card.themeKey)
     val isConfirmed = card.lifecycleStage == LifecycleStage.CONFIRMED
     val swipeable = card.isMisjudgment || !isConfirmed
-    var swipeOffsetX by remember(card.id) { mutableFloatStateOf(0f) }
-    val infinite = rememberInfiniteTransition(label = "propPulse")
-    val pulseAlpha by infinite.animateFloat(
-        initialValue = 0.42f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(tween(1600), RepeatMode.Reverse),
-        label = "dashedAlpha"
+    var swipeTargetX by remember(card.id) { mutableFloatStateOf(0f) }
+    val swipeOffsetX by animateFloatAsState(
+        targetValue = swipeTargetX,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "cardSwipeX",
     )
+    // Only animate dashed-border breathing on proposal cards; confirmed cards consume 0 animation frames.
+    val pulseAlpha = if (!isConfirmed) {
+        val infinite = rememberInfiniteTransition(label = "propPulse")
+        infinite.animateFloat(
+            initialValue = 0.42f,
+            targetValue = 0.85f,
+            animationSpec = infiniteRepeatable(tween(1600), RepeatMode.Reverse),
+            label = "dashedAlpha"
+        ).value
+    } else 1f
+
+    val solidBrush = remember { Brush.linearGradient(listOf(AuraColors.CardSolidTop, AuraColors.CardSolidBottom)) }
+    val proposalBrush = remember(palette.accent) {
+        Brush.linearGradient(listOf(palette.accent.copy(alpha = 0.09f), AuraColors.CardSolidTop))
+    }
 
     Row(modifier = Modifier.fillMaxWidth().drawBehind {
         if (connectToNext) drawLine(AuraColors.HairlineStrong, Offset(54.dp.toPx(), 24.dp.toPx()),
@@ -732,17 +855,23 @@ internal fun TimelineCardNode(
             val cardModifier = Modifier
                 .testTag("home-card-${card.id}")
                 .fillMaxWidth()
-                .offset { IntOffset(swipeOffsetX.roundToInt(), 0) }
-                .alpha(1f - dragFrac * 0.7f)
+                .graphicsLayer {
+                    translationX = swipeOffsetX
+                    alpha = 1f - dragFrac * 0.72f
+                    val scale = 1f - dragFrac * 0.05f
+                    scaleX = scale
+                    scaleY = scale
+                    rotationZ = -dragFrac * 2.2f
+                }
                 .clip(RoundedCornerShape(20.dp))
                 .then(
                     if (isConfirmed) {
                         Modifier
-                            .background(Brush.linearGradient(listOf(AuraColors.CardSolidTop, AuraColors.CardSolidBottom)))
+                            .background(solidBrush)
                             .border(1.dp, AuraColors.Hairline, RoundedCornerShape(20.dp))
                     } else {
                         Modifier
-                            .background(Brush.linearGradient(listOf(palette.accent.copy(alpha = 0.09f), AuraColors.CardSolidTop)))
+                            .background(proposalBrush)
                             .dashedBorder(1.1.dp, palette.accent.copy(alpha = pulseAlpha * .60f), 20.dp)
                     }
                 )
@@ -751,18 +880,18 @@ internal fun TimelineCardNode(
                         Modifier.pointerInput(card.id) {
                             detectHorizontalDragGestures(
                                 onDragEnd = {
-                                    if (swipeOffsetX < -150f) {
-                                        swipeOffsetX = 0f
+                                    if (swipeTargetX < -140f) {
+                                        swipeTargetX = 0f
                                         onVaporize()
                                     } else {
-                                        swipeOffsetX = 0f
+                                        swipeTargetX = 0f
                                     }
                                 },
-                                onDragCancel = { swipeOffsetX = 0f },
+                                onDragCancel = { swipeTargetX = 0f },
                                 onHorizontalDrag = { change, amount ->
-                                    if (amount < 0f || swipeOffsetX < 0f) {
+                                    if (amount < 0f || swipeTargetX < 0f) {
                                         change.consume()
-                                        swipeOffsetX = (swipeOffsetX + amount).coerceIn(-260f, 0f)
+                                        swipeTargetX = (swipeTargetX + amount).coerceIn(-260f, 0f)
                                     }
                                 }
                             )
@@ -878,12 +1007,13 @@ internal fun TimelineCardNode(
 }
 
 @Composable
-private fun TimelineConnectorRow(
+internal fun TimelineConnectorRow(
     connector: ConnectorInfo,
     onResolveConflict: () -> Unit,
     onOpenGap: () -> Unit,
     onOpenAlert: () -> Unit
 ) {
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(7f, 5f)) }
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -901,7 +1031,7 @@ private fun TimelineConnectorRow(
         ) {
             Canvas(Modifier.width(4.dp).fillMaxHeight()) {
                 val effect = if (connector.connectorState in listOf(ConnectorState.CONFLICT_DASHED, ConnectorState.ALERT_PULSE)) {
-                    PathEffect.dashPathEffect(floatArrayOf(7f, 5f))
+                    dashEffect
                 } else null
                 drawLine(
                     color = railColor,
@@ -1138,29 +1268,41 @@ private fun RestModeView(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Box(modifier = Modifier.size(150.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                drawCircle(
-                    brush = Brush.radialGradient(listOf(AuraColors.Office.copy(alpha = 0.34f * alpha), Color.Transparent)),
-                    radius = size.minDimension * 0.5f * scale
-                )
+    Box(modifier = Modifier.size(150.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    this.alpha = alpha
+                }
+                .drawWithCache {
+                    val haloBrush = Brush.radialGradient(listOf(AuraColors.Office.copy(alpha = 0.34f), Color.Transparent))
+                    onDrawBehind {
+                        drawCircle(brush = haloBrush, radius = size.minDimension * 0.5f)
+                    }
+                }
+        )
+        Box(
+            modifier = Modifier
+                .size(96.dp)
+                .clip(CircleShape)
+                .background(AuraColors.Tint)
+                .border(1.dp, AuraColors.HairlineStrong, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            val coreBrush = remember {
+                Brush.linearGradient(listOf(AuraColors.CardNowTop, AuraColors.Office.copy(alpha = 0.65f)))
             }
             Box(
                 modifier = Modifier
-                    .size(96.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .background(AuraColors.Tint)
-                    .border(1.dp, AuraColors.HairlineStrong, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(AuraColors.CardNowTop, AuraColors.Office.copy(alpha = 0.65f))))
-                )
-            }
+                    .background(coreBrush)
+            )
         }
+    }
         Text("$dateTitle · 休息", color = AuraColors.TextSecondary, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
         Text("今日宜放空", color = AuraColors.TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Medium)
         Text(
@@ -1196,15 +1338,20 @@ private fun RestModeView(
     }
 }
 
+private val DashedBorderPathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+
 private fun Modifier.dashedBorder(strokeWidth: androidx.compose.ui.unit.Dp, color: Color, cornerRadius: androidx.compose.ui.unit.Dp): Modifier =
-    drawBehind {
+    drawWithCache {
         val stroke = Stroke(
             width = strokeWidth.toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+            pathEffect = DashedBorderPathEffect
         )
-        drawRoundRect(
-            color = color,
-            style = stroke,
-            cornerRadius = CornerRadius(cornerRadius.toPx())
-        )
+        val radius = CornerRadius(cornerRadius.toPx())
+        onDrawBehind {
+            drawRoundRect(
+                color = color,
+                style = stroke,
+                cornerRadius = radius
+            )
+        }
     }

@@ -20,7 +20,10 @@ android {
     kotlinOptions { jvmTarget = "17" }
     sourceSets {
         getByName("main") {
-            java.setSrcDirs(listOf("ocr", "struct", "contract", "dedup", "pipeline").map { "../app/src/main/java/com/chronocapsule/$it" })
+            java.setSrcDirs(
+                listOf("src/main/java") +
+                    listOf("ocr", "struct", "contract", "dedup", "pipeline").map { "../app/src/main/java/com/chronocapsule/$it" }
+            )
             assets.srcDir(layout.buildDirectory.dir("generated/ocrAssets"))
         }
         getByName("test") {

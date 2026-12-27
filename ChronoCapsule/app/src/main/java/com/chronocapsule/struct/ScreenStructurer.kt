@@ -36,14 +36,34 @@ object ScreenStructurer {
     /** 超过这个比例就是底部输入区（表情、加号、话筒） */
     private const val INPUT_AREA_RATIO = 0.90f
 
+    /** 状态栏溢出带（高屏占比/挖孔屏偶发把运营商/电量挤到 7.5%–11% 区间） */
+    private const val STATUS_BAR_BLEED_RATIO = 0.11f
+
     /** 低于这个置信度的文字不参与结构化 */
     private const val MIN_SCORE = 0.55f
+
+    /** 孤立装饰性单字（如把头像/边框误识为「二」「丨」）的最低置信度门槛 */
+    private const val DECORATIVE_GLYPH_MIN_SCORE = 0.72f
 
     /** 行高小于屏幕高度这个比例的，当作噪声（分隔线、图标碎片） */
     private const val MIN_HEIGHT_RATIO = 0.008f
 
     /** 群聊标题的长度上限（字符数），超过这个长度的一律不当作昵称 */
     private const val MAX_NAME_CHARS = 16
+
+    /** 常见状态栏运营商、信号、电量、网速残留 */
+    private val STATUS_BAR_ARTIFACT = Regex(
+        """^(?:5G|4G|3G|2G|HD|VoLTE|Wi-?Fi|WLAN|中国移动|中国联通|中国电信|中国广电|\d{1,3}%|\d+(?:\.\d+)?\s*[KM]B/s|[0-9:.]+\s*[KM]B/s)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** 仅由无表意装饰符号/分割线/图标框构成的 OCR 噪声（保留 ？/!/👍 等有语义的简短回复） */
+    private val DECORATIVE_SYMBOL_ONLY = Regex(
+        """^[\s·•●○□■▪▫△▽◇◆★☆|丨‖/\\_—\-=~…<>«»‹›⋮⋯+×÷°※§@#.,:;'"`^()\[\]{}]+$"""
+    )
+
+    /** 容易由聊天头像剪影、语音波纹或分隔线误识出来的孤立低置信度单字 */
+    private val ISOLATED_NOISE_GLYPHS = setOf("二", "一", "三", "丨", "口", "人", "入", "八", "十", "丁", "厂")
 
     /**
      * 群名(人数)：QQ 和微信都用这个格式。
@@ -141,6 +161,8 @@ object ScreenStructurer {
                 it.score >= MIN_SCORE &&
                 it.box.height / h >= MIN_HEIGHT_RATIO &&
                 it.text.isNotBlank() &&
+                !isStatusBarArtifact(it, h) &&
+                !isDecorativeNoise(it, w, h) &&
                 !isAvatarNoise(it, w)
         }.sortedWith(compareBy({ it.box.top }, { it.box.left }))
 
@@ -153,26 +175,33 @@ object ScreenStructurer {
         // ---- 群聊：把每条气泡上方的发言人昵称找出来 ----
         val nameLines = if (groupMatch != null) detectSpeakerNames(body, w) else emptySet()
 
+        // ---- 统计左右消息列基准线，提升宽气泡与短尾行的左右归属稳健性 ----
+        val anchors = estimateColumnAnchors(body, nameLines, w)
+
         // ---- L4 时间节点 + 左右角色 + 发言人 ----
         val messages = ArrayList<Message>(body.size)
         var currentTime: String? = null
         var currentUser: String? = null
         var previousLine: OcrLine? = null
+        var awaitingNamedPeerBubble = false
 
         for (line in body) {
             if (isTimeLabel(line.text)) {
                 currentTime = normalizeTime(line.text)
                 previousLine = null
+                awaitingNamedPeerBubble = false
                 continue
             }
             if (line in nameLines) {
                 // 昵称本身不是消息，只改"下一条是谁说的"
                 currentUser = line.text.trim()
                 previousLine = null
+                awaitingNamedPeerBubble = true
                 continue
             }
             if (isSystemNotice(line, w)) {
                 previousLine = null
+                awaitingNamedPeerBubble = false
                 continue
             }
             val prior = previousLine
@@ -189,7 +218,8 @@ object ScreenStructurer {
                 )
                 continue
             }
-            val role = if (line.box.centerX < w * 0.5f) ROLE_PEER else ROLE_SELF
+            val role = classifyRole(line, w, anchors, awaitingNamedPeerBubble)
+            awaitingNamedPeerBubble = false
             // 自己发言后，下一条别人的消息会重新带昵称；这里先清空避免串台
             if (role == ROLE_SELF) currentUser = ROLE_SELF
             messages.add(
@@ -219,27 +249,107 @@ object ScreenStructurer {
 
     // ---------- 工具 ----------
 
+    private data class ColumnAnchors(
+        val peerLeftRatio: Float?,
+        val selfRightRatio: Float?,
+    )
+
     internal fun headerLine(lines: List<OcrLine>, width: Int, height: Int): OcrLine? =
         lines.asSequence().filter {
             val ny = it.box.centerY / height
             ny >= HEADER_SEARCH_TOP && ny < HEADER_SEARCH_BOTTOM &&
                 it.box.left > width * HEADER_LEFT_MARGIN && it.score >= MIN_SCORE &&
-                it.box.height.toFloat() / height >= MIN_HEIGHT_RATIO
+                it.box.height.toFloat() / height >= MIN_HEIGHT_RATIO &&
+                !isStatusBarArtifact(it, height.toFloat()) &&
+                !DECORATIVE_SYMBOL_ONLY.matches(it.text.trim())
         }.minWithOrNull(compareBy({ it.box.top }, { -it.box.height }))
 
     private fun Char?.isAsciiWord() = this != null && (this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9')
 
+    private fun isStatusBarArtifact(line: OcrLine, height: Float): Boolean {
+        if (line.box.centerY / height >= STATUS_BAR_BLEED_RATIO) return false
+        val text = line.text.trim()
+        return STATUS_BAR_ARTIFACT.matches(text)
+    }
+
+    private fun isDecorativeNoise(line: OcrLine, width: Float, height: Float): Boolean {
+        val text = line.text.trim()
+        if (text.isEmpty()) return true
+        if (DECORATIVE_SYMBOL_ONLY.matches(text)) return true
+        // Low-confidence tiny isolated glyphs (e.g. stray "二" / "丨" from UI borders or voice icons)
+        if (text.length == 1 && text in ISOLATED_NOISE_GLYPHS && line.score < DECORATIVE_GLYPH_MIN_SCORE) {
+            val tiny = line.box.width <= 0.055f * width && line.box.height <= 0.028f * height
+            val nearEdge = line.box.left <= 0.115f * width || line.box.right >= 0.885f * width
+            if (tiny || nearEdge) return true
+        }
+        return false
+    }
+
     private fun isAvatarNoise(line: OcrLine, width: Float): Boolean {
         val text = line.text.trim()
         if (text.length > 2) return false
-        val margin = .085f * width
+        val margin = .098f * width
         val box = line.box
         val inAvatarLane = box.right <= margin || box.left >= width - margin
-        val centerAtEdge = box.centerX < margin || box.centerX > width - margin
-        // Small avatar details can decode as CJK glyphs. Use the box, not the recognized glyph,
-        // so a standalone 二 or 0 inside the message column is kept.
-        return (inAvatarLane && box.width <= .045f * width) ||
-            (centerAtEdge && text.all { it.code < 128 })
+        val centerAtEdge = box.centerX < .088f * width || box.centerX > width - .088f * width
+        // Small avatar details can decode as CJK glyphs (such as stray "二"). Use the box position
+        // so standalone glyphs inside the message column are preserved.
+        return (inAvatarLane && box.width <= .072f * width) ||
+            (centerAtEdge && text.all { it.code < 128 }) ||
+            (centerAtEdge && text.length == 1 && text in ISOLATED_NOISE_GLYPHS && box.width <= .055f * width)
+    }
+
+    private fun estimateColumnAnchors(body: List<OcrLine>, nameLines: Set<OcrLine>, width: Float): ColumnAnchors {
+        val contentLines = body.filter {
+            it !in nameLines && !isTimeLabel(it.text) && !isSystemNotice(it, width)
+        }
+        val peerLefts = contentLines
+            .filter {
+                val leftRatio = it.box.left / width
+                val rightRatio = it.box.right / width
+                leftRatio in 0.08f..0.19f && (width - it.box.right) - it.box.left > 0.05f * width && rightRatio < 0.86f
+            }
+            .map { it.box.left / width }
+            .sorted()
+        val selfRights = contentLines
+            .filter {
+                val leftRatio = it.box.left / width
+                val rightRatio = it.box.right / width
+                rightRatio in 0.81f..0.92f && it.box.left - (width - it.box.right) > 0.05f * width && leftRatio > 0.14f
+            }
+            .map { it.box.right / width }
+            .sorted()
+        return ColumnAnchors(
+            peerLeftRatio = peerLefts.getOrNull(peerLefts.size / 2),
+            selfRightRatio = selfRights.getOrNull(selfRights.size / 2),
+        )
+    }
+
+    private fun classifyRole(
+        line: OcrLine,
+        width: Float,
+        anchors: ColumnAnchors,
+        awaitingNamedPeerBubble: Boolean,
+    ): String {
+        if (awaitingNamedPeerBubble) return ROLE_PEER
+        val leftRatio = line.box.left / width
+        val rightRatio = line.box.right / width
+        val leftGap = leftRatio
+        val rightGap = 1f - rightRatio
+        val widthRatio = line.box.width / width
+
+        // For wide bubbles close to the screen center, snap to the established peer-left / self-right
+        // gutter anchor rather than relying solely on midpoint crossing.
+        if (widthRatio >= 0.55f && kotlin.math.abs(leftGap - rightGap) <= 0.045f) {
+            val peerDist = anchors.peerLeftRatio?.let { kotlin.math.abs(leftRatio - it) }
+            val selfDist = anchors.selfRightRatio?.let { kotlin.math.abs(rightRatio - it) }
+            if (peerDist != null && selfDist != null && kotlin.math.abs(peerDist - selfDist) >= 0.012f) {
+                return if (peerDist < selfDist) ROLE_PEER else ROLE_SELF
+            }
+            if (peerDist != null && peerDist <= 0.025f && leftRatio <= 0.14f) return ROLE_PEER
+            if (selfDist != null && selfDist <= 0.025f && rightRatio >= 0.86f) return ROLE_SELF
+        }
+        return if (line.box.centerX < width * 0.5f) ROLE_PEER else ROLE_SELF
     }
 
     private fun isWrappedLine(message: Message, previous: OcrLine, next: OcrLine, width: Float): Boolean {
@@ -247,10 +357,19 @@ object ScreenStructurer {
         val gap = next.box.top - previous.box.bottom
         val leftOffset = next.box.left - message.left
         val leftTolerance = maxOf(.018f * width, .5f * height)
+        if (gap < -.12f * height || gap > .9f * height || leftOffset < -leftTolerance) return false
+
+        // A wrapped right-aligned (self) bubble can break earlier than 39% width (e.g. before a long
+        // token) and leave a short tail like "行。" aligned to the same indented left margin.
+        val selfAlignedTail = message.role == ROLE_SELF &&
+            message.left >= width * .18f &&
+            message.right - message.left >= width * .26f &&
+            leftOffset <= leftTolerance &&
+            next.box.right <= message.right + .65f * height
+        if (selfAlignedTail) return true
+
         // A wrapped bubble uses one text margin even if its short last line crosses the screen midpoint.
-        if (message.right - message.left < width * .39f ||
-            gap < -.12f * height || gap > .9f * height || leftOffset < -leftTolerance
-        ) return false
+        if (message.right - message.left < width * .39f) return false
         if (leftOffset <= leftTolerance && next.box.right <= message.right + .65f * height) return true
 
         // Tightly stacked lines can have an inset when OCR skips line-leading punctuation.
@@ -298,13 +417,15 @@ object ScreenStructurer {
             val bubble = body[i + 1]
 
             if (name.box.centerX >= w * 0.5f) continue            // 右侧是自己的气泡，没有昵称
-            if (bubble.box.centerX >= w * 0.5f) continue          // 昵称后面必须跟左侧气泡
+            if (bubble.box.centerX >= w * 0.56f) continue         // 允许较宽的左侧气泡略微越过中线，但排除右侧气泡
+            if (bubble.box.left >= w * 0.25f) continue            // 左侧气泡起点应落在左列区
             if (isTimeLabel(name.text)) continue
             if (name.text.trim().length > MAX_NAME_CHARS) continue
             if (name.box.height > bubble.box.height) continue     // 昵称不会比正文还高
 
-            // 昵称从气泡外沿起排，正文左右有内边距，所以昵称更靠左
-            if (name.box.left >= bubble.box.left) continue
+            // 昵称从气泡外沿起排，正文左右有内边距，所以昵称更靠左，但不能相距过远（避免误把短气泡当成右侧宽气泡的昵称）
+            val inset = (bubble.box.left - name.box.left).toFloat()
+            if (inset <= 0f || inset > 0.06f * w) continue
 
             // 间距：气泡内换行只有 0.2 个字高，昵称到气泡有 0.6~0.8 个
             // 下界用昵称自己字高算（气泡框里带表情时会被撑高，拿它算比值会漏判）

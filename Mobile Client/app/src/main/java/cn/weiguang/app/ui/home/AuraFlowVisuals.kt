@@ -22,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -59,24 +61,40 @@ fun KineticAuroraBackground(
         label = "auroraPhase"
     )
 
-    Canvas(modifier = modifier.background(AuraColors.ScreenBg)) {
-        val w = size.width
-        val h = size.height
-        val c1 = Offset(w * (0.48f + 0.14f * sin(phase)), h * (0.04f + 0.04f * cos(phase * 0.8f)))
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(accent.copy(alpha = 0.10f), accent.copy(alpha = 0.025f), Color.Transparent),
-                center = c1,
-                radius = max(w, h) * 0.62f
-            )
+    // Pre-allocate aurora glow shaders via drawWithCache and move layers on GPU with graphicsLayer
+    // instead of creating new RadialGradient Brush objects on every 60fps animation frame.
+    Box(modifier = modifier.background(AuraColors.ScreenBg)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    translationX = size.width * 0.11f * sin(phase)
+                    translationY = size.height * 0.035f * cos(phase * 0.8f)
+                }
+                .drawWithCache {
+                    val brush = Brush.radialGradient(
+                        colors = listOf(accent.copy(alpha = 0.10f), accent.copy(alpha = 0.025f), Color.Transparent),
+                        center = Offset(size.width * 0.48f, size.height * 0.06f),
+                        radius = max(size.width, size.height) * 0.62f,
+                    )
+                    onDrawBehind { drawRect(brush = brush) }
+                }
         )
-        val c2 = Offset(w * (0.86f + 0.08f * cos(phase * 0.9f)), h * (0.86f + 0.06f * sin(phase * 0.7f)))
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(alt.copy(alpha = 0.07f), Color.Transparent),
-                center = c2,
-                radius = max(w, h) * 0.50f
-            )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    translationX = size.width * 0.07f * cos(phase * 0.9f)
+                    translationY = size.height * 0.05f * sin(phase * 0.7f)
+                }
+                .drawWithCache {
+                    val brush = Brush.radialGradient(
+                        colors = listOf(alt.copy(alpha = 0.07f), Color.Transparent),
+                        center = Offset(size.width * 0.86f, size.height * 0.86f),
+                        radius = max(size.width, size.height) * 0.50f,
+                    )
+                    onDrawBehind { drawRect(brush = brush) }
+                }
         )
     }
 }
@@ -137,6 +155,41 @@ fun TravelCorridorCanvas(
         label = "carProgress"
     )
 
+    val density = LocalDensity.current
+    val labelPaint = remember(density) {
+        Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.WHITE
+            textSize = with(density) { 10.sp.toPx() }
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+    }
+    val subPaint = remember(density) {
+        Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.parseColor("#94A3B8")
+            textSize = with(density) { 8.5.sp.toPx() }
+            typeface = Typeface.MONOSPACE
+            textAlign = Paint.Align.CENTER
+        }
+    }
+    val subLeftPaint = remember(density) {
+        Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.parseColor("#94A3B8")
+            textSize = with(density) { 8.5.sp.toPx() }
+            typeface = Typeface.MONOSPACE
+            textAlign = Paint.Align.LEFT
+        }
+    }
+    val travelBrush = remember { Brush.horizontalGradient(listOf(AuraColors.Travel, AuraColors.TravelAlt)) }
+    val dashEffect1 = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) }
+    val dashEffect2 = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 6f)) }
+    val reusablePath1 = remember { Path() }
+    val reusablePath2 = remember { Path() }
+    val reusablePath3 = remember { Path() }
+
     Canvas(modifier = modifier.fillMaxWidth().height(186.dp).background(Color(0xFF070B14))) {
         val w = size.width
         val h = size.height
@@ -151,34 +204,19 @@ fun TravelCorridorCanvas(
             drawLine(Color(0x1494A3B8), Offset(x * sx, 0f), Offset(x * sx, h), strokeWidth = 1f)
         }
 
-        val labelPaint = Paint().apply {
-            isAntiAlias = true
-            color = android.graphics.Color.WHITE
-            textSize = 10.sp.toPx()
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        val subPaint = Paint().apply {
-            isAntiAlias = true
-            color = android.graphics.Color.parseColor("#94A3B8")
-            textSize = 8.5.sp.toPx()
-            typeface = Typeface.MONOSPACE
-            textAlign = Paint.Align.CENTER
-        }
-
         if (intermodalMode) {
             val p0 = Offset(28f * sx, 134f * sy)
             val p1 = Offset(88f * sx, 92f * sy)
             val p2 = Offset(232f * sx, 92f * sy)
             val p3 = Offset(306f * sx, 82f * sy)
 
-            val leg1 = Path().apply { moveTo(p0.x, p0.y); quadraticTo(56f * sx, 122f * sy, p1.x, p1.y) }
-            val leg2 = Path().apply { moveTo(p1.x, p1.y); quadraticTo(160f * sx, 22f * sy, p2.x, p2.y) }
-            val leg3 = Path().apply { moveTo(p2.x, p2.y); quadraticTo(268f * sx, 118f * sy, p3.x, p3.y) }
+            reusablePath1.rewind(); reusablePath1.moveTo(p0.x, p0.y); reusablePath1.quadraticTo(56f * sx, 122f * sy, p1.x, p1.y)
+            reusablePath2.rewind(); reusablePath2.moveTo(p1.x, p1.y); reusablePath2.quadraticTo(160f * sx, 22f * sy, p2.x, p2.y)
+            reusablePath3.rewind(); reusablePath3.moveTo(p2.x, p2.y); reusablePath3.quadraticTo(268f * sx, 118f * sy, p3.x, p3.y)
 
-            drawPath(leg1, AuraColors.Office, style = Stroke(2.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))))
-            drawPath(leg2, Brush.horizontalGradient(listOf(AuraColors.Travel, AuraColors.TravelAlt)), style = Stroke(2.8.dp.toPx(), cap = StrokeCap.Round))
-            drawPath(leg3, AuraColors.Dining, style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round))
+            drawPath(reusablePath1, AuraColors.Office, style = Stroke(2.2.dp.toPx(), pathEffect = dashEffect1))
+            drawPath(reusablePath2, travelBrush, style = Stroke(2.8.dp.toPx(), cap = StrokeCap.Round))
+            drawPath(reusablePath3, AuraColors.Dining, style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round))
 
             // Animated plane on leg2
             val planePos = quadBezier(p1, Offset(160f * sx, 22f * sy), p2, t)
@@ -202,8 +240,7 @@ fun TravelCorridorCanvas(
                 canvas.nativeCanvas.drawText(plan.depHub, p1.x, p1.y + 20.dp.toPx(), labelPaint)
                 canvas.nativeCanvas.drawText(plan.arrHub, p2.x, p2.y + 20.dp.toPx(), labelPaint)
                 canvas.nativeCanvas.drawText("专车 55m", p3.x - 10f, p3.y + 20.dp.toPx(), subPaint)
-                subPaint.textAlign = Paint.Align.LEFT
-                canvas.nativeCanvas.drawText("INTERMODAL · 空铁/专车无缝联运", 12.dp.toPx(), 18.dp.toPx(), subPaint)
+                canvas.nativeCanvas.drawText("INTERMODAL · 空铁/专车无缝联运", 12.dp.toPx(), 18.dp.toPx(), subLeftPaint)
             }
         } else {
             // Beijing -> Tianjin -> Jinan -> Nanjing -> Shanghai Mercator-normalized points
@@ -216,21 +253,20 @@ fun TravelCorridorCanvas(
             )
 
             // Subtle East China coastline silhouette
-            val coast = Path().apply {
-                moveTo(45f * sx, 16f * sy)
-                lineTo(155f * sx, 34f * sy)
-                lineTo(188f * sx, 54f * sy)
-                lineTo(160f * sx, 68f * sy)
-                lineTo(232f * sx, 80f * sy)
-                lineTo(205f * sx, 108f * sy)
-                lineTo(254f * sx, 128f * sy)
-                lineTo(286f * sx, 152f * sy)
-                lineTo(266f * sx, 178f * sy)
-                lineTo(40f * sx, 178f * sy)
-                close()
-            }
-            drawPath(coast, Color(0x1000E5FF))
-            drawPath(coast, Color(0x2838BDF8), style = Stroke(1.dp.toPx()))
+            reusablePath1.rewind()
+            reusablePath1.moveTo(45f * sx, 16f * sy)
+            reusablePath1.lineTo(155f * sx, 34f * sy)
+            reusablePath1.lineTo(188f * sx, 54f * sy)
+            reusablePath1.lineTo(160f * sx, 68f * sy)
+            reusablePath1.lineTo(232f * sx, 80f * sy)
+            reusablePath1.lineTo(205f * sx, 108f * sy)
+            reusablePath1.lineTo(254f * sx, 128f * sy)
+            reusablePath1.lineTo(286f * sx, 152f * sy)
+            reusablePath1.lineTo(266f * sx, 178f * sy)
+            reusablePath1.lineTo(40f * sx, 178f * sy)
+            reusablePath1.close()
+            drawPath(reusablePath1, Color(0x1000E5FF))
+            drawPath(reusablePath1, Color(0x2838BDF8), style = Stroke(1.dp.toPx()))
 
             val pek = cities.first().third
             val sha = cities.last().third
@@ -240,25 +276,23 @@ fun TravelCorridorCanvas(
 
             val isRail = plan.mode == "rail"
             // HSR polyline
-            val railPath = Path().apply {
-                val ordered = if (isReturn) cities.reversed() else cities
-                moveTo(ordered.first().third.x, ordered.first().third.y)
-                ordered.drop(1).forEach { lineTo(it.third.x, it.third.y) }
-            }
+            reusablePath2.rewind()
+            val ordered = if (isReturn) cities.reversed() else cities
+            reusablePath2.moveTo(ordered.first().third.x, ordered.first().third.y)
+            ordered.drop(1).forEach { reusablePath2.lineTo(it.third.x, it.third.y) }
             drawPath(
-                railPath,
+                reusablePath2,
                 color = if (isRail) AuraColors.Explore else AuraColors.Explore.copy(alpha = 0.32f),
-                style = Stroke(width = if (isRail) 2.8.dp.toPx() else 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f)))
+                style = Stroke(width = if (isRail) 2.8.dp.toPx() else 1.5.dp.toPx(), pathEffect = dashEffect2)
             )
 
             // Flight arc
-            val flightPath = Path().apply {
-                moveTo(start.x, start.y)
-                quadraticTo(ctrl.x, ctrl.y, end.x, end.y)
-            }
+            reusablePath3.rewind()
+            reusablePath3.moveTo(start.x, start.y)
+            reusablePath3.quadraticTo(ctrl.x, ctrl.y, end.x, end.y)
             drawPath(
-                flightPath,
-                brush = Brush.linearGradient(listOf(AuraColors.Travel, AuraColors.TravelAlt)),
+                reusablePath3,
+                brush = travelBrush,
                 alpha = if (!isRail) 1f else 0.35f,
                 style = Stroke(width = if (!isRail) 2.8.dp.toPx() else 1.5.dp.toPx(), cap = StrokeCap.Round)
             )
@@ -321,6 +355,37 @@ fun DiningIsochroneCanvas(
         label = "ringPulse"
     )
 
+    val density = LocalDensity.current
+    val friendPaint = remember(density) {
+        Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.WHITE
+            textSize = with(density) { 9.sp.toPx() }
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+    }
+    val subPaint = remember(density) {
+        Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.parseColor("#CBD5E1")
+            textSize = with(density) { 8.sp.toPx() }
+            textAlign = Paint.Align.CENTER
+        }
+    }
+    val badgePaint = remember(density) {
+        Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.parseColor("#FED7AA")
+            textSize = with(density) { 8.sp.toPx() }
+            typeface = Typeface.MONOSPACE
+            textAlign = Paint.Align.CENTER
+        }
+    }
+    val outerDash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 8f)) }
+    val friendDash = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) }
+    val friendPath = remember { Path() }
+
     Canvas(modifier = modifier.fillMaxWidth().height(186.dp).background(Color(0xFF0B080A))) {
         val w = size.width
         val h = size.height
@@ -338,40 +403,19 @@ fun DiningIsochroneCanvas(
 
         // Isochrone 15 / 30 / 45m rings
         drawCircle(
-            brush = Brush.radialGradient(listOf(AuraColors.Dining.copy(alpha = 0.28f), Color.Transparent), target, 76f * sx),
-            radius = 76f * sx,
-            center = target
+            color = AuraColors.Dining.copy(alpha = 0.14f),
+            radius = 74f * sx,
+            center = target,
         )
-        drawCircle(AuraColors.Dining.copy(alpha = 0.22f * ringPulse), 72f * sx, target, style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 8f))))
+        drawCircle(AuraColors.Dining.copy(alpha = 0.22f * ringPulse), 72f * sx, target, style = Stroke(1.dp.toPx(), pathEffect = outerDash))
         drawCircle(AuraColors.Dining.copy(alpha = 0.36f * ringPulse), 48f * sx, target, style = Stroke(1.1.dp.toPx()))
         drawCircle(AuraColors.Dining.copy(alpha = 0.56f * ringPulse), 24f * sx, target, style = Stroke(1.2.dp.toPx()))
-
-        val friendPaint = Paint().apply {
-            isAntiAlias = true
-            color = android.graphics.Color.WHITE
-            textSize = 9.sp.toPx()
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        val subPaint = Paint().apply {
-            isAntiAlias = true
-            color = android.graphics.Color.parseColor("#CBD5E1")
-            textSize = 8.sp.toPx()
-            textAlign = Paint.Align.CENTER
-        }
-        val badgePaint = Paint().apply {
-            isAntiAlias = true
-            color = android.graphics.Color.parseColor("#FED7AA")
-            textSize = 8.sp.toPx()
-            typeface = Typeface.MONOSPACE
-            textAlign = Paint.Align.CENTER
-        }
 
         friends.forEachIndexed { idx, f ->
             val fp = Offset(f.x * sx, f.y * sy)
             val ctrl = Offset((fp.x + target.x) * 0.5f, (fp.y + target.y) * 0.5f + (if (idx % 2 == 0) -18f else 16f) * sy)
-            val path = Path().apply { moveTo(fp.x, fp.y); quadraticTo(ctrl.x, ctrl.y, target.x, target.y) }
-            drawPath(path, AuraColors.Dining.copy(alpha = 0.65f), style = Stroke(1.6.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))))
+            friendPath.rewind(); friendPath.moveTo(fp.x, fp.y); friendPath.quadraticTo(ctrl.x, ctrl.y, target.x, target.y)
+            drawPath(friendPath, AuraColors.Dining.copy(alpha = 0.65f), style = Stroke(1.6.dp.toPx(), pathEffect = friendDash))
 
             val dotPt = quadBezier(fp, ctrl, target, (phase + idx * 0.22f) % 1f)
             drawCircle(Color(0xFFFFF7ED), 3.dp.toPx(), dotPt)
@@ -425,6 +469,19 @@ fun ShoppingPriceChartCanvas(
     val minP = (history.minOf { it.price } - 15).toFloat()
     val maxP = (history.maxOf { it.price } + 15).toFloat()
     val lowest = history.minOf { it.price }
+    val density = LocalDensity.current
+    val lowDash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f)) }
+    val areaBrush = remember { Brush.verticalGradient(listOf(AuraColors.Shopping.copy(alpha = 0.32f), Color.Transparent)) }
+    val linePath = remember { Path() }
+    val areaPath = remember { Path() }
+    val datePaint = remember(density) {
+        Paint().apply {
+            isAntiAlias = true
+            textSize = with(density) { 8.5.sp.toPx() }
+            typeface = Typeface.MONOSPACE
+            textAlign = Paint.Align.CENTER
+        }
+    }
 
     Canvas(
         modifier = modifier
@@ -460,28 +517,20 @@ fun ShoppingPriceChartCanvas(
             Offset(12.dp.toPx(), lowY),
             Offset(w - 12.dp.toPx(), lowY),
             strokeWidth = 1.dp.toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+            pathEffect = lowDash
         )
 
-        val linePath = Path().apply {
-            moveTo(pts.first().x, pts.first().y)
-            pts.drop(1).forEach { lineTo(it.x, it.y) }
-        }
-        val areaPath = Path().apply {
-            addPath(linePath)
-            lineTo(pts.last().x, botY + 4.dp.toPx())
-            lineTo(pts.first().x, botY + 4.dp.toPx())
-            close()
-        }
-        drawPath(areaPath, Brush.verticalGradient(listOf(AuraColors.Shopping.copy(alpha = 0.32f), Color.Transparent)))
+        linePath.rewind()
+        linePath.moveTo(pts.first().x, pts.first().y)
+        pts.drop(1).forEach { linePath.lineTo(it.x, it.y) }
+        areaPath.rewind()
+        areaPath.addPath(linePath)
+        areaPath.lineTo(pts.last().x, botY + 4.dp.toPx())
+        areaPath.lineTo(pts.first().x, botY + 4.dp.toPx())
+        areaPath.close()
+        drawPath(areaPath, areaBrush)
         drawPath(linePath, AuraColors.Shopping, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 
-        val datePaint = Paint().apply {
-            isAntiAlias = true
-            textSize = 8.5.sp.toPx()
-            typeface = Typeface.MONOSPACE
-            textAlign = Paint.Align.CENTER
-        }
         pts.forEachIndexed { idx, pt ->
             val active = idx == selectedIdx
             if (active) drawCircle(AuraColors.Shopping.copy(alpha = 0.25f), 8.dp.toPx(), pt)
@@ -504,18 +553,31 @@ fun ShoppingMallRouteCanvas(modifier: Modifier = Modifier) {
         animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing)),
         label = "mallT"
     )
+    val density = LocalDensity.current
+    val routeBrush = remember { Brush.horizontalGradient(listOf(AuraColors.Shopping, AuraColors.ShoppingAlt)) }
+    val mallPaint = remember(density) {
+        Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.parseColor("#ECFDF5")
+            textSize = with(density) { 8.5.sp.toPx() }
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+    }
+    val planePath = remember { Path() }
+    val routePath = remember { Path() }
+
     Canvas(modifier = modifier.fillMaxWidth().height(124.dp).background(Color(0xFF060E0B))) {
         val sx = size.width / 336f
         val sy = size.height / 124f
 
         fun drawPlane(pts: List<Pair<Float, Float>>, fill: Color, stroke: Color) {
-            val p = Path().apply {
-                moveTo(pts[0].first * sx, pts[0].second * sy)
-                pts.drop(1).forEach { lineTo(it.first * sx, it.second * sy) }
-                close()
-            }
-            drawPath(p, fill)
-            drawPath(p, stroke, style = Stroke(1.dp.toPx()))
+            planePath.rewind()
+            planePath.moveTo(pts[0].first * sx, pts[0].second * sy)
+            pts.drop(1).forEach { planePath.lineTo(it.first * sx, it.second * sy) }
+            planePath.close()
+            drawPath(planePath, fill)
+            drawPath(planePath, stroke, style = Stroke(1.dp.toPx()))
         }
 
         drawPlane(listOf(190f to 14f, 316f to 14f, 296f to 44f, 170f to 44f), AuraColors.Shopping.copy(alpha = 0.06f), AuraColors.Shopping.copy(alpha = 0.30f))
@@ -525,12 +587,11 @@ fun ShoppingMallRouteCanvas(modifier: Modifier = Modifier) {
         val b1 = Offset(60f * sx, 97f * sy)
         val l2 = Offset(160f * sx, 63f * sy)
         val l3 = Offset(248f * sx, 29f * sy)
-        val route = Path().apply {
-            moveTo(b1.x, b1.y)
-            quadraticTo(112f * sx, 76f * sy, l2.x, l2.y)
-            quadraticTo(206f * sx, 46f * sy, l3.x, l3.y)
-        }
-        drawPath(route, Brush.horizontalGradient(listOf(AuraColors.Shopping, AuraColors.ShoppingAlt)), style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
+        routePath.rewind()
+        routePath.moveTo(b1.x, b1.y)
+        routePath.quadraticTo(112f * sx, 76f * sy, l2.x, l2.y)
+        routePath.quadraticTo(206f * sx, 46f * sy, l3.x, l3.y)
+        drawPath(routePath, routeBrush, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
 
         val dotPos = if (t < 0.5f) {
             quadBezier(b1, Offset(112f * sx, 76f * sy), l2, t * 2f)
@@ -544,17 +605,10 @@ fun ShoppingMallRouteCanvas(modifier: Modifier = Modifier) {
         drawCircle(AuraColors.ShoppingAlt, 4.dp.toPx(), l2)
         drawCircle(AuraColors.Shopping, 4.dp.toPx(), l3)
 
-        val paint = Paint().apply {
-            isAntiAlias = true
-            color = android.graphics.Color.parseColor("#ECFDF5")
-            textSize = 8.5.sp.toPx()
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
         drawIntoCanvas { canvas ->
-            canvas.nativeCanvas.drawText("B1 礼盒", b1.x, b1.y + 15.dp.toPx(), paint)
-            canvas.nativeCanvas.drawText("L2 香氛", l2.x, l2.y - 9.dp.toPx(), paint)
-            canvas.nativeCanvas.drawText("L3 纪念杯", l3.x, l3.y - 9.dp.toPx(), paint)
+            canvas.nativeCanvas.drawText("B1 礼盒", b1.x, b1.y + 15.dp.toPx(), mallPaint)
+            canvas.nativeCanvas.drawText("L2 香氛", l2.x, l2.y - 9.dp.toPx(), mallPaint)
+            canvas.nativeCanvas.drawText("L3 纪念杯", l3.x, l3.y - 9.dp.toPx(), mallPaint)
         }
     }
 }
@@ -587,12 +641,15 @@ fun SlideToConfirmBar(
         ) {
             val maxDrag = (trackWidthPx - handleSizePx - padPx * 2f).coerceAtLeast(1f)
             val fillFrac = ((dragX + handleSizePx) / (trackWidthPx - padPx * 2f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+            val fillBrush = remember(palette.accent) {
+                Brush.horizontalGradient(listOf(palette.accent.copy(alpha = 0.35f), palette.accent.copy(alpha = 0.68f)))
+            }
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
                     .fillMaxWidth(fillFrac)
                     .clip(CircleShape)
-                    .background(Brush.horizontalGradient(listOf(palette.accent.copy(alpha = 0.35f), palette.accent.copy(alpha = 0.68f))))
+                    .background(fillBrush)
             )
             Box(modifier = Modifier.fillMaxSize().padding(start = 32.dp), contentAlignment = Alignment.Center) {
                 Text(
@@ -606,7 +663,7 @@ fun SlideToConfirmBar(
             }
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(dragX.roundToInt(), 0) }
+                    .graphicsLayer { translationX = dragX }
                     .size(handleSizeDp)
                     .clip(CircleShape)
                     .background(palette.accent)
@@ -662,6 +719,7 @@ fun HoloArtifactCard(
     onToggleChecklist: (Int) -> Unit,
     onQuickAction: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val palette = auraPalette(card.themeKey)
     var tiltX by remember { mutableFloatStateOf(0f) }
     var tiltY by remember { mutableFloatStateOf(0f) }
@@ -671,7 +729,7 @@ fun HoloArtifactCard(
     val animTiltX by animateFloatAsState(tiltX, spring(stiffness = Spring.StiffnessMediumLow), label = "tiltX")
     val animTiltY by animateFloatAsState(tiltY, spring(stiffness = Spring.StiffnessMediumLow), label = "tiltY")
 
-    val bgBrush = Brush.linearGradient(listOf(AuraColors.CardSolidTop, AuraColors.CardNowTop, AuraColors.CardNowBottom))
+    val bgBrush = remember { Brush.linearGradient(listOf(AuraColors.CardSolidTop, AuraColors.CardNowTop, AuraColors.CardNowBottom)) }
 
     Box(
         modifier = Modifier
@@ -798,11 +856,11 @@ fun HoloArtifactCard(
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(AuraColors.CardSolidTop)
                                 .border(1.dp, AuraColors.Hairline, RoundedCornerShape(14.dp))
-                                .clickable { onQuickAction("已打开选座图 · 当前锁定 ${p.seat}") }
+                                .clickable { onQuickAction(AuraDeepLinks.openNativeCalendarInsert(context, "${p.carrier} ${p.depHub}→${p.arrHub}", card.scheduledAt, card.endsAt, p.depHub, "${p.seat} · 登机/检票口 ${p.gate}")) }
                                 .padding(vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("值机座位", color = AuraColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Text("写入系统日历", color = AuraColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         }
                         Box(
                             Modifier
@@ -810,11 +868,11 @@ fun HoloArtifactCard(
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(AuraColors.Travel.copy(alpha = 0.16f))
                                 .border(1.dp, AuraColors.Travel.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                                .clickable { onQuickAction("已预约 ${p.arrHub} 接驳专车") }
+                                .clickable { onQuickAction(AuraDeepLinks.openAmapNavigation(context, p.depHub)) }
                                 .padding(vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("接驳叫车 ↗", color = AuraColors.Travel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("高德导航 ↗", color = AuraColors.Travel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -865,10 +923,10 @@ fun HoloArtifactCard(
                             Modifier
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(AuraColors.Dining)
-                                .clickable { onQuickAction("已唤起导航前往 ${r.name}") }
+                                .clickable { onQuickAction(AuraDeepLinks.openAmapNavigation(context, r.name, r.address)) }
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
-                            Text("一键导航", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("高德导航 ↗", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

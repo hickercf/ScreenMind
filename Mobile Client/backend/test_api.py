@@ -189,6 +189,18 @@ class ApiTests(unittest.TestCase):
         last = self.client.post('/v1/auth/login', json={'username': 'alice', 'password': 'wrong-password'})
         self.assertEqual(last.status_code, 429)
 
+    def test_health_and_download_expose_studio_links_without_secrets(self):
+        health = self.client.get('/health')
+        self.assertEqual(health.status_code, 200)
+        data = health.json()
+        self.assertEqual(data['status'], 'ok')
+        self.assertEqual(data['studio_url'], '/studio')
+        self.assertNotIn('api_key', str(data).lower())
+        dl = self.client.get('/download')
+        self.assertEqual(dl.status_code, 200)
+        self.assertIn('href="/studio"', dl.text)
+        self.assertIn('href="/plans"', dl.text)
+
 
 if __name__ == '__main__':
     unittest.main()

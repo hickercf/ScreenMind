@@ -1,0 +1,240 @@
+name: Android Build, Unit Tests & API 35 Emulator Simulation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/national-award-v1
+
+concurrency:
+  group: android-emulator-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-build-and-unit-tests:
+    name: Build APKs & Run Kotlin Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x "Mobile Client/gradlew"
+
+      - name: Run unit tests and assemble Debug & Pilot APKs
+        working-directory: Mobile Client
+        run: |
+          ./gradlew :chronocore:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assemblePilot --stacktrace
+
+      - name: Upload built APKs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: |
+            Mobile Client/app/build/outputs/apk/debug/app-debug.apk
+            Mobile Client/app/build/outputs/apk/pilot/app-pilot.apk
+          if-no-files-found: warn
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-unit-test-reports
+          path: |
+            ChronoCapsule/core/build/test-results/
+            ChronoCapsule/core/build/reports/tests/
+            Mobile Client/app/build/test-results/
+            Mobile Client/app/build/reports/tests/
+          if-no-files-found: warn
+
+  android-emulator-simulation:
+    name: Android 15 KVM Emulator Simulation & Instrumented Tests
+    needs: android-build-and-unit-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download built APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apks
+          path: downloaded-apks
+
+      - name: Install and start local mock ScreenMind backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r "Mobile Client/backend/requirements.lock.txt"
+          python -m pip install --no-deps -e "Cloud Agent"
+          python -m pip install tzdata
+          mkdir -p emulator-artifacts
+          SCREENMIND_PROVIDER=mock \
+          SCREENMIND_MEMORY_MODE=fts5 \
+          SCREENMIND_MEMORY_EXTRACTOR=raw \
+          WEIGUANG_DB=/tmp/ci-weiguang.sqlite3 \
+          WEIGUANG_AGENT_ROOT=/tmp/ci-agents \
+          PYTHONPATH="$GITHUB_WORKSPACE/Cloud Agent:$GITHUB_WORKSPACE/Mobile Client" \
+          nohup python -m uvicorn backend.main:app --host 0.0.0.0 --port 8765 > emulator-artifacts/backend.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8765/health; then
+              echo ""
+              echo "Local mock backend ready on :8765"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Backend failed to start:"
+          cat emulator-artifacts/backend.log || true
+          exit 1
+
+      - name: Enable KVM permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          ls -la /dev/kvm || true
+
+      - name: Run Android 15 Emulator Simulation & Connected UI Tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            mkdir -p emulator-artifacts/device-screenshots
+            adb wait-for-device
+            adb reverse tcp:8765 tcp:8765
+
+            APK_PATH="$(find downloaded-apks -name 'app-debug.apk' | head -n 1)"
+            echo "Installing APK: $APK_PATH"
+            adb install -r "$APK_PATH"
+            adb logcat -c
+
+            # Phase 1: Fresh app launch & UI walkthrough screenshots
+            adb shell am start -W -n cn.weiguang.app/.MainActivity
+            sleep 5
+            adb exec-out screencap -p > emulator-artifacts/01-launch.png
+
+            python - <<'PYEOF' || true
+            import re, subprocess, time, xml.etree.ElementTree as ET
+            from pathlib import Path
+
+            out_dir = Path("emulator-artifacts")
+
+            def adb(*args, check=False):
+                return subprocess.run(["adb", *args], capture_output=True, text=True, check=check)
+
+            def snap(name):
+                res = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True)
+                if res.returncode == 0 and res.stdout:
+                    (out_dir / name).write_bytes(res.stdout)
+                    print(f"Captured {name} ({len(res.stdout)} bytes)")
+
+            def find_and_tap(labels, wait_s=3.0):
+                adb("shell", "uiautomator", "dump", "/sdcard/uidump.xml")
+                res = adb("shell", "cat", "/sdcard/uidump.xml")
+                if res.returncode != 0 or not res.stdout.strip().startswith("<"):
+                    return False
+                try:
+                    root = ET.fromstring(res.stdout.strip())
+                except ET.ParseError:
+                    return False
+                for node in root.iter("node"):
+                    text = (node.attrib.get("text") or "").strip()
+                    desc = (node.attrib.get("content-desc") or "").strip()
+                    if any(lbl in text or lbl in desc for lbl in labels):
+                        bounds = node.attrib.get("bounds", "")
+                        m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
+                        if m:
+                            x1, y1, x2, y2 = map(int, m.groups())
+                            cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+                            print(f"Tapping '{text or desc}' at ({cx}, {cy})")
+                            adb("shell", "input", "tap", str(cx), str(cy))
+                            time.sleep(wait_s)
+                            return True
+                return False
+
+            if find_and_tap(["先离线使用"], wait_s=4.0):
+                snap("02-offline-home.png")
+                if find_and_tap(["线索"], wait_s=3.0):
+                    snap("03-offline-clues.png")
+                if find_and_tap(["Cloud"], wait_s=3.0):
+                    snap("04-offline-cloud.png")
+                if find_and_tap(["我的"], wait_s=3.0):
+                    snap("05-offline-profile.png")
+            PYEOF
+
+            # Phase 2: Connected instrumented UI tests against local mock backend
+            adb shell pm clear cn.weiguang.app || true
+            adb reverse tcp:8765 tcp:8765
+            chmod +x "Mobile Client/gradlew"
+
+            set +e
+            (
+              cd "Mobile Client"
+              ./gradlew :app:connectedDebugAndroidTest \
+                -Pandroid.testInstrumentationRunnerArguments.class=cn.weiguang.app.DeviceFlowTest,cn.weiguang.app.AgentFlowTest,cn.weiguang.app.WindowThemeTest,cn.weiguang.app.WorkspaceSurfaceTest \
+                --stacktrace
+            )
+            TEST_RC=$?
+            set -e
+
+            # Phase 3: Always collect in-test screenshots and logcat before emulator shuts down
+            adb pull /sdcard/Android/data/cn.weiguang.app/files/screenshots/. emulator-artifacts/device-screenshots/ || true
+            adb pull /sdcard/Android/data/cn.weiguang.app/files/window-theme/. emulator-artifacts/device-screenshots/ || true
+            adb pull /sdcard/Android/data/cn.weiguang.app/files/workspace-screens/. emulator-artifacts/device-screenshots/ || true
+            adb logcat -d -s AndroidRuntime:E > emulator-artifacts/logcat-fatal.txt || true
+            adb logcat -d "*:E" > emulator-artifacts/logcat-errors.txt || true
+
+            echo "=== Captured screenshots ==="
+            find emulator-artifacts -name '*.png' -ls || true
+            echo "=== AndroidRuntime:E logcat ==="
+            cat emulator-artifacts/logcat-fatal.txt || true
+
+            if grep -q "FATAL EXCEPTION" emulator-artifacts/logcat-fatal.txt; then
+              echo "Detected FATAL EXCEPTION in AndroidRuntime logcat!"
+              exit 1
+            fi
+            exit "$TEST_RC"
+
+      - name: Upload emulator screenshots, androidTest reports, and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-artifacts
+          path: |
+            emulator-artifacts/
+            Mobile Client/app/build/reports/androidTests/
+            Mobile Client/app/build/outputs/androidTest-results/
+          if-no-files-found: warn

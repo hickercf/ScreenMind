@@ -2,7 +2,32 @@
 
 适用于 Ubuntu 24.04 / Python 3.12，以 systemd 管理一个 Uvicorn 进程，复用 Nginx 提供 HTTPS。OCR 在手机端执行，模型调用外部 API；v0.5 默认使用 structured 记忆模式、raw 提取器和中文词法检索，关闭模型检索规划，不安装 Qwen、PyTorch 或 LanceDB。独立证据审阅 Agent 通过外部模型 API 执行。
 
-2 核 / 2 GB 可作为小规模试用配置，实际容量须测量；它不等同于高并发部署方案。服务设置 700 MB 的 MemoryHigh 和 1 GB 的 MemoryMax，达到上限可能触发回收或重启，应根据真实负载监控调整。每进程最多打开 8 个用户工作区的现有限制仍然存在。
+2 核 / 2 GB 可作为小规模试用配置，实际容量须测量；它不等同于高并发部署方案。服务设置 700 MB 的 MemoryHigh 和 1 GB 的 MemoryMax，并建议启用 2 GiB Swap（`vm.swappiness=20`）作为突发缓冲。用户工作区池采用**安全 LRU 淘汰**（默认驻留上限 `WEIGUANG_MAX_WORKSPACES=8`，仅在无活跃请求、无排队/运行中任务及外部动作时安全执行 WAL checkpoint 并关闭句柄），支持不限数量账号轮转而不触发内存泄漏；SQLite 统一启用 `WAL` + `busy_timeout=5000` + `synchronous=NORMAL` 以保障 SSE/API 并发稳定性。
+
+## 模型配置（Zhipu GLM-5.3-Flash）
+
+推荐主模型为智谱 OpenAI 兼容接口（实测 2 轮工具调用均值约 4.7s，工具调用 100% 稳定）：
+
+- `SCREENMIND_PROVIDER=openai-compatible`
+- `SCREENMIND_MODEL_BASE_URL=https://open.bigmodel.cn/api/paas/v4`
+- `SCREENMIND_MODEL=glm-5.3-flash`
+- `SCREENMIND_MODEL_API_KEY` 仅保存在服务器 `/etc/screenmind/screenmind.env`（由 `/etc/screenmind/zhipu.key` 安全注入，严禁写入仓库或日志）。
+
+切换前先确认已保留 `/etc/screenmind/screenmind.env.bak`（权限 `600`），切换后执行 `sudo systemctl restart screenmind` 并验收 `/v1/agent/health` 返回的 `provider`、`model` 与 `hub` 指标（`active_workspaces`、`evicted_count`、`rss_mb`、`wal_enabled`）。
+
+## 2C2G 主机加固（Swap 与安装包清理）
+
+在 2C2G 主机上启用 2 GiB Swap 并持久化 `vm.swappiness=20`：
+
+```bash
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
+sudo mkswap /swapfile && sudo swapon /swapfile
+grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+echo 'vm.swappiness=20' | sudo tee /etc/sysctl.d/99-zz-screenmind-swap.conf
+sudo sysctl --system
+```
+
+定期清理 `/var/lib/screenmind-releases` 中的过期安装包时，必须保留 `update-debug.json`、`update-pilot.json`、`preview-sakura.json` 引用的 APK 以及最近 2 个历史版本，并校验 `/health` 与 `/download` 返回 HTTP 200。
 
 ## 目录与权限
 

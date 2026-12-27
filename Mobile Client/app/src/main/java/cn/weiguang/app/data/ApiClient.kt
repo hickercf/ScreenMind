@@ -59,7 +59,7 @@ class ApiClient {
         val request = Request.Builder().url(CloudEndpoint.request(endpoint) + path)
         if (token != null) request.header("Authorization", "Bearer $token")
         val requestBody = body?.toString()?.toRequestBody("application/json; charset=utf-8".toMediaType())
-        request.method(method, if (method in listOf("POST", "PUT")) requestBody ?: "{}".toRequestBody("application/json".toMediaType()) else null)
+        request.method(method, if (method in listOf("POST", "PUT", "PATCH")) requestBody ?: "{}".toRequestBody("application/json".toMediaType()) else null)
         client.newCall(request.build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
             val json = try { JSONObject(text) } catch (_: Exception) { JSONObject() }

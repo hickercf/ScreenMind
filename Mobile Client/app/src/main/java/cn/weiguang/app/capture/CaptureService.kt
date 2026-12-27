@@ -18,6 +18,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import cn.weiguang.app.R
+import cn.weiguang.app.data.PrivacyShieldRuntime
+import com.chronocapsule.privacy.PiiRedactor
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
@@ -41,10 +43,12 @@ private const val MAX_LOCATION_AGE_NS = 60_000_000_000L
 private const val LOCATION_OFF = "请在系统设置中开启定位，或手动记录地点。"
 
 class CaptureService(private val context: Context) {
-    suspend fun structured(uri: Uri): com.chronocapsule.contract.ScreenContract.Payload = withContext(Dispatchers.IO) {
+    suspend fun structuredWithReport(uri: Uri): RecognizedCapture = withContext(Dispatchers.IO) {
         val bitmap = decodeScreenshot(context, uri)
-        try { ChronoCapture.recognize(context, bitmap) } finally { bitmap.recycle() }
+        try { ChronoCapture.recognizeDetailed(context, bitmap) } finally { bitmap.recycle() }
     }
+    suspend fun structured(uri: Uri): com.chronocapsule.contract.ScreenContract.Payload =
+        structuredWithReport(uri).payload
     suspend fun recognize(uri: Uri): String = withContext(Dispatchers.IO) {
         val recognizer = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
         try {
@@ -52,7 +56,9 @@ class CaptureService(private val context: Context) {
             val text = recognizer.process(image).await().text
             check(text.isNotBlank()) { "没有识别到文字，请选择清晰的截图" }
             check(text.length <= 10000) { "截图文字过多，请裁剪后分次导入" }
-            text
+            val report = PiiRedactor.redact(text)
+            PrivacyShieldRuntime.record(context, report, isScreen = true)
+            report.redactedText
         } finally { recognizer.close() }
     }
 

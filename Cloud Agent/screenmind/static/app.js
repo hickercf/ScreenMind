@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const state = {key: '', works: [], workId: '', agents: [], screens: [], selected: new Set(), tasks: [], current: null, signature: '', events: [], cursor: 0, busy: false, refreshing: false, navigation: 0};
 const statuses = {queued:'排队中', running:'执行中', waiting_input:'等待你确认', completed:'已完成', failed:'执行失败', cancelled:'已取消'};
-const eventNames = {'router.dispatched':'Router 已分派任务','worker.started':'Worker 开始执行','model.requested':'请求模型','tool.started':'开始调用工具','tool.finished':'工具执行完成','tool.rejected':'工具参数被拒绝','card.published':'交互卡片已发布','worker.finished':'本轮处理完成','worker.failed':'任务执行失败','task.revise':'收到用户补充','task.confirm':'用户确认完成','task.cancel':'用户取消任务','task.retry':'重新排队执行','task.recovered':'恢复中断任务','memory.committed':'事项记忆已更新','work.created':'创建独立事项','screen.received':'接收到屏幕记录'};
+const eventNames = {'router.decided':'Hybrid Router 已路由','router.dispatched':'Router 已分派任务','worker.started':'Worker 开始执行','model.requested':'请求模型','tool.started':'开始调用工具','tool.finished':'工具执行完成','tool.rejected':'工具参数被拒绝','mcp.called':'MCP 工具网关已调用','proposal.ready':'结构化提案已就绪','card.published':'交互卡片已发布','worker.finished':'本轮处理完成','worker.failed':'任务执行失败','task.revise':'收到用户补充','task.confirm':'用户确认完成','task.cancel':'用户取消任务','task.retry':'重新排队执行','task.recovered':'恢复中断任务','memory.committed':'事项记忆已更新','work.created':'创建独立事项','screen.received':'接收到屏幕记录'};
 const uuid = () => crypto.randomUUID();
 function element(tag, cls, text) {const e=document.createElement(tag); if(cls)e.className=cls; if(text!==undefined)e.textContent=text; return e;}
 function notice(text, good=false) {$('notice').textContent=text;$('notice').className='notice'+(good?' success':'');$('notice').hidden=false;}
@@ -54,7 +54,7 @@ function renderTask(task, force=false){
   state.workId=task.work_id||'';renderWorks();
   if(signature===state.signature&&!force)return;
   state.signature=signature;
-  $('compose-view').hidden=true;$('task-view').hidden=false;
+  $('compose-view').hidden=true;$('task-view').hidden=false;$('task-view').dataset.taskId=task.id;
   $('task-title').textContent='当前任务';$('task-instruction').textContent=task.instruction;
   $('task-routing').textContent='SubAgent：'+task.subagent_id+(task.work_id?' · '+task.work_id:' · 独立任务');
   $('draft-memory').hidden=!task.memory_proposal||task.status!=='waiting_input';$('draft-memory').textContent='候选方案基于记忆 v'+task.memory_base+'，尚未写入事项。确认后生效；取消不会改变已确认计划。';
@@ -180,7 +180,7 @@ async function renderMemory(){
   const wid=state.workId;$('memory-panel').hidden=!wid;if(!wid)return;
   const {work,history}=await api('works/'+wid);if(wid!==state.workId)return;
   $('memory-title').textContent=work.title;$('memory-version').textContent='已确认记忆 v'+work.memory_version;
-  const plan=work.state.plan;$('memory-summary').textContent=plan?plan.participants.map(p=>p.name+' · '+({attending:'参加',tentative:'待确认',declined:'退出'}[p.status])).join(' / '):(work.memory_version?'已保存确认后的事项信息。':'尚未确认初始方案，正式状态为空。');
+  const plan=work.state.plan, trip=work.state.trip;$('memory-summary').textContent=trip?`${trip.origin_city} → ${(trip.destinations||[]).join(' → ')} · ${(trip.legs||[]).length} 段交通 · ${(trip.disruptions||[]).length} 条预警`:(plan?plan.participants.map(p=>p.name+' · '+({attending:'参加',tentative:'待确认',declined:'退出'}[p.status])).join(' / '):(work.memory_version?'已保存确认后的事项信息。':'尚未确认初始方案，正式状态为空。'));
   $('memory-json').textContent=JSON.stringify(work.state,null,2);$('memory-history').replaceChildren(...history.map(h=>element('p','muted','v'+h.version+' · '+screenTime(h.at)+' · '+h.task_id)));
   for(const id of ['party-decline','party-tentative']){$(id).hidden=work.subagent_id!=='party';$(id).disabled=!work.memory_version;}
   $('calendar-panel').hidden=work.subagent_id!=='schedule'||!work.memory_version;

@@ -25,6 +25,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.weiguang.app.AppViewModel
 import cn.weiguang.app.data.LocalEvent
 import cn.weiguang.app.data.itemObjects
+import cn.weiguang.app.ui.home.AuraColors
+import cn.weiguang.app.ui.home.AuraDeepLinks
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.time.Duration
@@ -149,15 +151,25 @@ fun ColumnScope.AgentScreen(model: AppViewModel, events: List<LocalEvent>, onSug
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 model.agentCapabilities.forEach { capability ->
                     val id = capability.getString("id")
+                    val capIcon = when (id) {
+                        "travel" -> Icons.Outlined.FlightTakeoff
+                        "party" -> Icons.Outlined.Restaurant
+                        "schedule" -> Icons.Outlined.CalendarMonth
+                        else -> Icons.Outlined.Description
+                    }
                     FilterChip(
                         selected = draft.type == id,
                         onClick = { model.changeWorkDraft(draft.copy(type = id)) },
                         shape = CircleShape,
+                        leadingIcon = { Icon(capIcon, null, modifier = Modifier.size(16.dp)) },
                         label = { Text(capability.getString("name")) },
                         enabled = !model.busy,
                         modifier = Modifier.testTag("agent-plugin-$id"),
                     )
                 }
+            }
+            if (draft.type == "travel") {
+                Note("差旅出行专员：支持多日跨城往返、跨零点车次/航班、酒店与餐饮备选、高德天气预警 Plan-B 与行前清单。")
             }
             WorkspaceButton(
                 onClick = { focus.clearFocus(); model.createAgentWork() },
@@ -312,6 +324,9 @@ fun ColumnScope.AgentScreen(model: AppViewModel, events: List<LocalEvent>, onSug
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+            state.optJSONObject("trip")?.let { trip ->
+                TravelWorkStateCard(trip = trip, onToast = { model.message = it })
+            }
         }
         if (work.getInt("memory_version") > 0 && items != null && items.length() > 0) WorkspaceCard {
             key(work.getString("id")) { CalendarPreview(model, items) }
@@ -439,11 +454,15 @@ fun ColumnScope.AgentScreen(model: AppViewModel, events: List<LocalEvent>, onSug
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CalendarPreview(model: AppViewModel, items: JSONObject) {
+    val context = LocalContext.current
     val choices = items.keys().asSequence().toList()
     if (choices.isEmpty()) return
     var selectedId by rememberSaveable { mutableStateOf(choices.first()) }
     val itemId = selectedId.takeIf { it in choices } ?: choices.first()
-    val startText = items.optJSONObject(itemId)?.optString("at").orEmpty()
+    val chosenObj = items.optJSONObject(itemId)
+    val startText = chosenObj?.optString("at").orEmpty()
+    val itemTitle = ReadableText.text(chosenObj?.optString("title").orEmpty(), "未命名日程")
+    val itemLocation = chosenObj?.optJSONObject("details")?.optString("place").orEmpty()
     val start = remember(startText) { runCatching { Instant.parse(startText) }.getOrNull() }
     val zone = ZoneId.systemDefault()
     var endText by rememberSaveable(itemId, startText) { mutableStateOf<String?>(null) }
@@ -451,7 +470,7 @@ private fun CalendarPreview(model: AppViewModel, items: JSONObject) {
     var pickingEnd by rememberSaveable(itemId, startText) { mutableStateOf(false) }
     val duration = if (start != null && end != null) Duration.between(start, end.atZone(zone).toInstant()) else null
     val validEnd = duration != null && duration > Duration.ZERO && duration <= Duration.ofDays(7)
-    Text("导出日历文件", style = MaterialTheme.typography.titleMedium)
+    Text("日历写入与导出", style = MaterialTheme.typography.titleMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         choices.forEach { key ->
             FilterChip(
@@ -464,7 +483,7 @@ private fun CalendarPreview(model: AppViewModel, items: JSONObject) {
         }
     }
     if (start == null) {
-        Note("确定这项日程的开始时间后，就能导出日历。")
+        Note("确定这项日程的开始时间后，就能写入系统日历或导出日历文件。")
         return
     }
     Note("开始于 ${ReadableText.dateTime(startText, zone)}")
@@ -476,21 +495,241 @@ private fun CalendarPreview(model: AppViewModel, items: JSONObject) {
         Text(end?.let { "结束于 ${ReadableText.dateTime(it.toString())}" } ?: "选择结束日期和时间")
     }
     Text(
-        if (end != null && !validEnd) "结束时间需要晚于开始时间，且相隔不超过 7 天。" else "时间按手机所在时区显示。",
+        if (end != null && !validEnd) "结束时间需要晚于开始时间，且相隔不超过 7 天。" else "支持一键写入本机日历，也可导出标准 .ics 文件。",
         style = MaterialTheme.typography.bodySmall,
         color = if (end != null && !validEnd) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    WorkspaceButton(
-        onClick = { end?.let { model.previewCalendar(itemId, it.toString()) } },
-        enabled = !model.busy && validEnd,
-        secondary = true,
-    ) { Text("预览日历") }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        WorkspaceButton(
+            onClick = {
+                val endIso = end?.atZone(zone)?.toOffsetDateTime()?.toString()
+                model.message = AuraDeepLinks.openNativeCalendarInsert(
+                    context = context,
+                    title = itemTitle,
+                    startIso = startText,
+                    endIso = endIso,
+                    location = itemLocation,
+                )
+            },
+            enabled = !model.busy,
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(Icons.Outlined.EditCalendar, null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("写入系统日历")
+        }
+        WorkspaceButton(
+            onClick = { end?.let { model.previewCalendar(itemId, it.toString()) } },
+            enabled = !model.busy && validEnd,
+            secondary = true,
+            modifier = Modifier.weight(1f),
+        ) { Text("导出 .ics") }
+    }
     if (pickingEnd) {
         WorkspaceDateTimeDialog(
             initial = end ?: start.plusSeconds(1800).atZone(zone).toLocalDateTime(),
             onDismiss = { pickingEnd = false },
             onSelect = { endText = it.toString(); pickingEnd = false },
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TravelWorkStateCard(trip: JSONObject, onToast: (String) -> Unit) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val origin = trip.optString("origin_city")
+    val dests = trip.optJSONArray("destinations")?.let { arr ->
+        (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
+    }.orEmpty()
+    val startDate = trip.optString("start_date").takeIf { it.isNotBlank() && !trip.isNull("start_date") }
+    val endDate = trip.optString("end_date").takeIf { it.isNotBlank() && !trip.isNull("end_date") }
+    val routeLine = listOfNotNull(origin.takeIf { it.isNotBlank() }, dests.joinToString(" → ").takeIf { it.isNotBlank() })
+        .joinToString(" → ")
+    val dateLine = listOfNotNull(startDate, endDate).joinToString(" 至 ")
+    if (routeLine.isNotBlank() || dateLine.isNotBlank()) {
+        Note(listOf(routeLine, dateLine).filter { it.isNotBlank() }.joinToString(" · "))
+    }
+
+    // Weather alerts
+    trip.optJSONObject("weather_brief")?.let { brief ->
+        val adverse = brief.keys().asSequence().mapNotNull { key ->
+            val w = brief.optJSONObject(key) ?: return@mapNotNull null
+            if (!w.optBoolean("is_adverse", false)) null
+            else "${w.optString("city", key)}：${w.optString("adverse_reason").ifBlank { w.optString("weather") }}"
+        }.toList()
+        if (adverse.isNotEmpty()) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = AuraColors.Alert.copy(alpha = 0.12f),
+                border = BorderStroke(0.75.dp, AuraColors.Alert.copy(alpha = 0.4f)),
+            ) {
+                Text(
+                    "天气提醒：${adverse.joinToString("；")}",
+                    color = AuraColors.Alert,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+
+    // Transport legs
+    val legs = trip.itemObjects("legs")
+    if (legs.isNotEmpty()) {
+        Text("往返与城际交通", style = MaterialTheme.typography.titleSmall, color = colors.primary)
+        legs.forEach { leg ->
+            val dirLabel = when (leg.optString("direction")) {
+                "return" -> "返程"
+                "intercity" -> "城际"
+                "local" -> "市内"
+                else -> "去程"
+            }
+            val from = leg.optString("origin_station").ifBlank { leg.optString("origin_city") }
+            val to = leg.optString("destination_station").ifBlank { leg.optString("destination_city") }
+            val service = listOf(leg.optString("carrier"), leg.optString("service_no")).filter { it.isNotBlank() }.joinToString(" ")
+            val depart = leg.optString("depart_at").takeIf { it.isNotBlank() && !leg.isNull("depart_at") }
+            val arrive = leg.optString("arrive_at").takeIf { it.isNotBlank() && !leg.isNull("arrive_at") }
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = colors.surfaceContainerLow,
+                border = BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = 0.65f)),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("$dirLabel · $from → $to", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        if (leg.optBoolean("crosses_midnight", false)) {
+                            WorkspaceBadge("跨零点", accent = true)
+                        }
+                    }
+                    if (service.isNotBlank()) Note(service)
+                    depart?.let { Note("出发：${ReadableText.scheduleTime(it)}") }
+                    arrive?.let { Note("抵达：${ReadableText.scheduleTime(it)}") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (from.isNotBlank()) {
+                            TextButton(
+                                onClick = { onToast(AuraDeepLinks.openAmapNavigation(context, from)) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            ) { Text("导航去出发站") }
+                        }
+                        TextButton(
+                            onClick = {
+                                onToast(
+                                    AuraDeepLinks.openNativeCalendarInsert(
+                                        context = context,
+                                        title = "$from → $to $service".trim(),
+                                        startIso = depart,
+                                        endIso = arrive,
+                                        location = from,
+                                    )
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        ) { Text("写入日历") }
+                    }
+                }
+            }
+        }
+    }
+
+    // Stays
+    val stays = trip.itemObjects("stays")
+    if (stays.isNotEmpty()) {
+        Text("住宿安排", style = MaterialTheme.typography.titleSmall, color = colors.primary)
+        stays.forEach { stay ->
+            val name = stay.optString("name", "待定酒店")
+            val address = stay.optString("address").ifBlank { stay.optString("near") }
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = colors.surfaceContainerLow,
+                border = BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = 0.65f)),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(name, style = MaterialTheme.typography.titleSmall)
+                        if (address.isNotBlank()) Note(address)
+                        if (stay.optBoolean("late_check_in", false)) Note("需晚到入住")
+                    }
+                    TextButton(onClick = { onToast(AuraDeepLinks.openAmapNavigation(context, name, address)) }) {
+                        Text("导航")
+                    }
+                }
+            }
+        }
+    }
+
+    // Activities
+    val activities = trip.itemObjects("activities").filter { it.optString("status") != "replaced" }
+    if (activities.isNotEmpty()) {
+        Text("行程活动", style = MaterialTheme.typography.titleSmall, color = colors.primary)
+        activities.forEach { act ->
+            val actTitle = act.optString("title", "行程活动")
+            val place = act.optString("place")
+            val city = act.optString("city")
+            val startAt = act.optString("start_at").takeIf { it.isNotBlank() && !act.isNull("start_at") }
+            val locationLabel = listOf(city, place).filter { it.isNotBlank() }.joinToString(" · ")
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = colors.surfaceContainerLow,
+                border = BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = 0.65f)),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(actTitle, style = MaterialTheme.typography.titleSmall)
+                        if (locationLabel.isNotBlank()) Note(locationLabel)
+                        startAt?.let { Note(ReadableText.scheduleTime(it)) }
+                    }
+                    if (place.isNotBlank()) {
+                        TextButton(onClick = { onToast(AuraDeepLinks.openAmapNavigation(context, place, city)) }) {
+                            Text("导航")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Disruptions & Plan-B
+    val disruptions = trip.itemObjects("disruptions")
+    if (disruptions.isNotEmpty()) {
+        Text("突发预警与 Plan-B", style = MaterialTheme.typography.titleSmall, color = AuraColors.Alert)
+        disruptions.forEach { d ->
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = AuraColors.Alert.copy(alpha = 0.10f),
+                border = BorderStroke(0.75.dp, AuraColors.Alert.copy(alpha = 0.35f)),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(d.optString("summary", "行程变动"), style = MaterialTheme.typography.titleSmall, color = AuraColors.Alert)
+                    val planB = listOf(d.optString("plan_b_title"), d.optString("plan_b_venue")).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (planB.isNotBlank()) Note("备选方案：$planB")
+                }
+            }
+        }
+    }
+
+    // Pre-departure checklist
+    val checklist = trip.itemObjects("checklist")
+    if (checklist.isNotEmpty()) {
+        Text("行前准备清单", style = MaterialTheme.typography.titleSmall, color = colors.primary)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            checklist.forEach { item ->
+                val done = item.optBoolean("checked", false)
+                WorkspaceBadge(
+                    text = (if (done) "✓ " else "○ ") + item.optString("label"),
+                    accent = !done,
+                )
+            }
+        }
     }
 }
 

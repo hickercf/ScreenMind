@@ -271,6 +271,7 @@ object AuraFlowEngine {
 
     fun classifyCategory(text: String, subagentId: String? = null): AuraCategory {
         if (subagentId == "party") return AuraCategory.DINING
+        if (subagentId == "travel") return AuraCategory.TRAVEL
         return when {
             travelRegex.containsMatchIn(text) || returnLeg.containsMatchIn(text) -> AuraCategory.TRAVEL
             diningRegex.containsMatchIn(text) -> AuraCategory.DINING
@@ -444,6 +445,263 @@ object AuraFlowEngine {
                         )
                     )
                 }
+                val trip = state.optJSONObject("trip")
+                if (trip != null) {
+                    val tripTitle = trip.optString("title").ifBlank { workTitle }
+                    val tripLinks = mutableListOf<AuraDeepLink>()
+                    trip.optJSONArray("deep_links")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            arr.optJSONObject(i)?.let { tripLinks.add(AuraDeepLink.fromJson(it)) }
+                        }
+                    }
+                    val disruptionsByTarget = mutableMapOf<String, MutableList<JSONObject>>()
+                    trip.optJSONArray("disruptions")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            val d = arr.optJSONObject(i) ?: continue
+                            val target = d.optString("affected_item_id")
+                            if (target.isNotBlank()) disruptionsByTarget.getOrPut(target) { mutableListOf() }.add(d)
+                        }
+                    }
+                    val checklistLabels = mutableListOf<String>()
+                    trip.optJSONArray("checklist")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            val c = arr.optJSONObject(i) ?: continue
+                            if (!c.optBoolean("checked", false)) {
+                                c.optString("label").takeIf { it.isNotBlank() }?.let(checklistLabels::add)
+                            }
+                        }
+                    }
+                    val weatherAdverse = buildList {
+                        val wb = trip.optJSONObject("weather_brief")
+                        wb?.keys()?.forEach { cityKey ->
+                            val w = wb.optJSONObject(cityKey) ?: return@forEach
+                            if (w.optBoolean("is_adverse", false)) {
+                                val reason = w.optString("adverse_reason").ifBlank { w.optString("weather") }
+                                add("${w.optString("city", cityKey)} $reason")
+                            }
+                        }
+                    }
+                    fun disruptionConnector(cardId: String, itemId: String): ConnectorInfo? {
+                        val list = disruptionsByTarget[itemId].orEmpty()
+                        if (list.isEmpty()) return null
+                        val first = list.first()
+                        val options = list.mapIndexed { idx, d ->
+                            val action = d.optString("plan_b_action", "shift_time")
+                            PlanBOption(
+                                id = d.optString("id").ifBlank { "planb_$idx" },
+                                actionId = "APPLY_PLAN_B",
+                                title = d.optString("plan_b_title").ifBlank { "启用备选方案" },
+                                subtitle = listOf(d.optString("plan_b_venue"), d.optString("plan_b_address"))
+                                    .filter { it.isNotBlank() }.joinToString(" · "),
+                                kind = action,
+                                payload = JSONObject()
+                                    .put("eventId", cardId)
+                                    .put("choice", action)
+                                    .put("venueName", d.optString("plan_b_venue"))
+                                    .put("venueAddress", d.optString("plan_b_address")),
+                            )
+                        }
+                        return ConnectorInfo(
+                            connectorState = ConnectorState.ALERT_PULSE,
+                            label = first.optString("summary").ifBlank { "行程变动预警 · 点击查看 B 计划" },
+                            actionLabel = "B 计划",
+                            planBOptions = options,
+                        )
+                    }
+                    trip.optJSONArray("legs")?.let { legs ->
+                        for (i in 0 until legs.length()) {
+                            val leg = legs.optJSONObject(i) ?: continue
+                            val legStatus = leg.optString("status", "planned")
+                            if (legStatus == "cancelled") continue
+                            val legId = leg.optString("id").ifBlank { "leg_$i" }
+                            val direction = leg.optString("direction", "outbound")
+                            val mode = leg.optString("mode", "rail")
+                            val serviceNo = leg.optString("service_no")
+                            val carrier = leg.optString("carrier")
+                            val originStation = leg.optString("origin_station").ifBlank { leg.optString("origin_city") }
+                            val destStation = leg.optString("destination_station").ifBlank { leg.optString("destination_city") }
+                            val departAt = leg.optString("depart_at").takeIf { it.isNotBlank() && !leg.isNull("depart_at") }
+                            val arriveAt = leg.optString("arrive_at").takeIf { it.isNotBlank() && !leg.isNull("arrive_at") }
+                            val crossesMidnight = leg.optBoolean("crosses_midnight", false)
+                            val (timeStr, sortMin) = extractTimeMinutes("", departAt, 10 * 60 + i * 60)
+                            val cardId = "work_${wid}_trip_leg_$legId"
+                            val title = listOfNotNull(
+                                listOf(originStation, destStation).filter { it.isNotBlank() }.joinToString(" → ").takeIf { it.isNotBlank() },
+                                serviceNo.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ").ifBlank { tripTitle }
+                            if (legStatus == "completed") {
+                                archived.add(ArchivedCard(cardId, timeStr, "", title, "差旅出行「$tripTitle」· 已完成。", wid, departAt))
+                                continue
+                            }
+                            val legEntities = buildList {
+                                add("差旅出行")
+                                if (serviceNo.isNotBlank()) add(serviceNo)
+                                if (carrier.isNotBlank()) add(carrier)
+                                if (crossesMidnight) add("跨零点")
+                                leg.optString("seat").takeIf { it.isNotBlank() }?.let { add("座位 $it") }
+                                leg.optString("gate_or_platform").takeIf { it.isNotBlank() }?.let { add("检票/登机口 $it") }
+                                add("v$version")
+                            }
+                            val reminderText = buildList {
+                                if (i == 0 && weatherAdverse.isNotEmpty()) add("天气预警：${weatherAdverse.joinToString("；")}")
+                                if (i == 0 && checklistLabels.isNotEmpty()) add("行前核对：${checklistLabels.take(3).joinToString(" / ")}")
+                            }.joinToString(" · ")
+                            val details = ScheduleCardDetails(
+                                workTitle = tripTitle,
+                                kind = if (direction == "return") "arrival" else "departure",
+                                origin = originStation.takeIf { it.isNotBlank() },
+                                destination = destStation.takeIf { it.isNotBlank() },
+                                service = listOf(carrier, serviceNo).filter { it.isNotBlank() }.joinToString(" ").takeIf { it.isNotBlank() },
+                                preparations = if (i == 0) checklistLabels else emptyList(),
+                                notes = buildList {
+                                    if (crossesMidnight) add("该班次跨零点抵达，请注意衔接住宿与接驳。")
+                                    leg.optString("seat").takeIf { it.isNotBlank() }?.let { add("座位：$it") }
+                                    leg.optString("gate_or_platform").takeIf { it.isNotBlank() }?.let { add("检票/登机口：$it") }
+                                },
+                            )
+                            val cardLinks = tripLinks.filter { it.targetId == null || it.targetId == legId }
+                            val legCard = AuraCard(
+                                id = cardId,
+                                sourceWorkId = wid,
+                                category = AuraCategory.TRAVEL,
+                                themeKey = "travel",
+                                direction = if (direction == "return") "return" else "outbound",
+                                lifecycleStage = if (version > 0 || legStatus == "booked") LifecycleStage.CONFIRMED else LifecycleStage.PROPOSAL,
+                                time = timeStr,
+                                title = title,
+                                subtitle = listOfNotNull(
+                                    details.service,
+                                    if (legStatus == "delayed") "延误预警" else if (mode == "flight") "航班行程" else "铁路/城际行程",
+                                ).joinToString(" · "),
+                                badge = when (legStatus) {
+                                    "delayed" -> "延误预警"
+                                    "booked" -> "已出票"
+                                    else -> if (version > 0) "已确认" else "待确认"
+                                },
+                                scheduledAt = departAt,
+                                endsAt = arriveAt,
+                                entities = legEntities,
+                                reminderStrip = reminderText.takeIf { it.isNotBlank() }?.let { ReminderStrip(it) },
+                                connectorToNext = disruptionConnector(cardId, legId),
+                                scheduleDetails = details,
+                                deepLinks = cardLinks,
+                                detailBlocks = listOf("SCHEDULE_OVERVIEW", "DEEP_LINK_ACTIONS"),
+                            )
+                            rawCards.add(sortMin to legCard)
+                            if (direction == "return" && relay == null) {
+                                relay = legCard
+                            }
+                        }
+                    }
+                    trip.optJSONArray("stays")?.let { stays ->
+                        for (i in 0 until stays.length()) {
+                            val stay = stays.optJSONObject(i) ?: continue
+                            val stayId = stay.optString("id").ifBlank { "stay_$i" }
+                            val name = stay.optString("name").ifBlank { "住宿安排" }
+                            val city = stay.optString("city")
+                            val address = stay.optString("address")
+                            val near = stay.optString("near")
+                            val checkIn = stay.optString("check_in").takeIf { it.isNotBlank() && !stay.isNull("check_in") }
+                            val checkOut = stay.optString("check_out").takeIf { it.isNotBlank() && !stay.isNull("check_out") }
+                            val (timeStr, sortMin) = extractTimeMinutes("", checkIn, 21 * 60)
+                            val cardId = "work_${wid}_trip_stay_$stayId"
+                            val details = ScheduleCardDetails(
+                                workTitle = tripTitle,
+                                kind = "lodging",
+                                place = listOf(name, address).filter { it.isNotBlank() }.joinToString(" · "),
+                                notes = buildList {
+                                    if (stay.optBoolean("late_check_in", false)) add("需要晚到入住，请提前联系前台保留房间。")
+                                    val budget = stay.optInt("nightly_budget_yuan", 0)
+                                    if (budget > 0) add("每晚预算约 ¥$budget")
+                                },
+                                recommendation = if (city.isNotBlank() && near.isNotBlank() && address.isBlank()) {
+                                    ScheduleVenueQuery("hotel", city, near, null, stay.optInt("nightly_budget_yuan").takeIf { it > 0 }, false, stay.optBoolean("late_check_in", false))
+                                } else null,
+                            )
+                            rawCards.add(
+                                sortMin to AuraCard(
+                                    id = cardId,
+                                    sourceWorkId = wid,
+                                    category = AuraCategory.TRAVEL,
+                                    themeKey = "travel",
+                                    lifecycleStage = if (version > 0) LifecycleStage.CONFIRMED else LifecycleStage.PROPOSAL,
+                                    time = timeStr,
+                                    title = if (city.isNotBlank() && !name.contains(city)) "$city · $name" else name,
+                                    subtitle = address.ifBlank { near.ifBlank { tripTitle } },
+                                    badge = if (version > 0) "已确认" else "待确认",
+                                    scheduledAt = checkIn,
+                                    endsAt = checkOut,
+                                    entities = listOfNotNull("差旅住宿", city.takeIf { it.isNotBlank() }, "v$version"),
+                                    connectorToNext = disruptionConnector(cardId, stayId),
+                                    scheduleDetails = details,
+                                    deepLinks = tripLinks.filter { it.targetId == stayId },
+                                    detailBlocks = listOf("SCHEDULE_OVERVIEW", "DEEP_LINK_ACTIONS"),
+                                )
+                            )
+                        }
+                    }
+                    trip.optJSONArray("activities")?.let { acts ->
+                        for (i in 0 until acts.length()) {
+                            val act = acts.optJSONObject(i) ?: continue
+                            val actStatus = act.optString("status", "planned")
+                            if (actStatus == "replaced") continue
+                            val actId = act.optString("id").ifBlank { "act_$i" }
+                            val kind = act.optString("kind", "other")
+                            val title = act.optString("title").ifBlank { tripTitle }
+                            val place = act.optString("place")
+                            val city = act.optString("city")
+                            val startAt = act.optString("start_at").takeIf { it.isNotBlank() && !act.isNull("start_at") }
+                            val endAt = act.optString("end_at").takeIf { it.isNotBlank() && !act.isNull("end_at") }
+                            val (timeStr, sortMin) = extractTimeMinutes(title, startAt, 13 * 60 + i * 30)
+                            val cardId = "work_${wid}_trip_act_$actId"
+                            if (actStatus == "completed") {
+                                archived.add(ArchivedCard(cardId, timeStr, "", title, "差旅出行「$tripTitle」· 已完成。", wid, startAt))
+                                continue
+                            }
+                            val cat = when (kind) {
+                                "dining" -> AuraCategory.DINING
+                                "shopping" -> AuraCategory.SHOPPING
+                                "scenic", "explore" -> AuraCategory.EXPLORE
+                                "meeting" -> AuraCategory.OFFICE
+                                else -> classifyCategory(title, "travel")
+                            }
+                            val actNotes = mutableListOf<String>()
+                            act.optJSONArray("notes")?.let { arr ->
+                                for (n in 0 until arr.length()) arr.optString(n).takeIf { it.isNotBlank() }?.let(actNotes::add)
+                            }
+                            val details = ScheduleCardDetails(
+                                workTitle = tripTitle,
+                                kind = when (kind) {
+                                    "dining" -> "dining"
+                                    "scenic", "explore" -> "visit"
+                                    else -> kind
+                                },
+                                place = place.takeIf { it.isNotBlank() },
+                                notes = actNotes,
+                            )
+                            rawCards.add(
+                                sortMin to AuraCard(
+                                    id = cardId,
+                                    sourceWorkId = wid,
+                                    category = cat,
+                                    themeKey = cat.themeKey,
+                                    lifecycleStage = if (version > 0 || actStatus == "confirmed") LifecycleStage.CONFIRMED else LifecycleStage.PROPOSAL,
+                                    time = timeStr,
+                                    title = title,
+                                    subtitle = listOf(city, place).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { tripTitle },
+                                    badge = if (actStatus == "disrupted") "预警" else if (version > 0 || actStatus == "confirmed") "已确认" else "待确认",
+                                    scheduledAt = startAt,
+                                    endsAt = endAt,
+                                    entities = listOfNotNull("差旅行程", city.takeIf { it.isNotBlank() }, if (act.optBoolean("is_outdoor")) "户外" else null),
+                                    connectorToNext = disruptionConnector(cardId, actId),
+                                    scheduleDetails = details,
+                                    deepLinks = tripLinks.filter { it.targetId == actId },
+                                    detailBlocks = listOf("SCHEDULE_OVERVIEW", "DEEP_LINK_ACTIONS"),
+                                )
+                            )
+                        }
+                    }
+                }
             }
 
             // 2. Real LocalEvents (OCR / manual / calendar / location)
@@ -570,8 +828,8 @@ object AuraFlowEngine {
                 c = c.copy(connectorToNext = ConnectorInfo(ConnectorState.NORMAL_SOLID, "已顺延 · 预留 25m 缓冲"))
             }
 
-            // Compute connectors for non-showcase mode
-            if (!mutation.showcaseMode) {
+            // Compute connectors for non-showcase mode (preserving explicit disruption ALERT_PULSE connectors)
+            if (!mutation.showcaseMode && c.connectorToNext?.connectorState != ConnectorState.ALERT_PULSE) {
                 if (idx == ordered.lastIndex) {
                     c = c.copy(connectorToNext = null)
                 } else if (c.id !in mutation.resolvedConflicts) {

@@ -2,6 +2,7 @@
 from typing import Literal
 from pydantic import Field
 from .agents.party import PartyState, money, party_time_label, responsibility_label
+from .agents.travel import TravelState, _fmt_dt, _leg_direction_label, _leg_mode_label, _leg_status_label
 from .models import ActionInput, Identifier, ShortText, StrictModel, TaskInput
 from .store import DomainError
 
@@ -75,7 +76,63 @@ def party_cards(data, scheduled_at=None, restaurant=None):
     return [overview, attendees, budget, duties]
 
 
+def travel_cards(data, mcp_enrichment=None):
+    trip = TravelState.model_validate(data)
+    route = f"{trip.origin_city} → {' → '.join(trip.destinations)}"
+    span = f"{trip.start_date} 至 {trip.end_date}" if trip.start_date and trip.end_date else "日期待确认"
+    overview_rows = [row("出行日期", span)]
+    if trip.travelers:
+        overview_rows.append(row("同行人员", "、".join(trip.travelers)))
+    for city, info in list((trip.weather_brief or {}).items())[:3]:
+        tone = "attention" if info.get("is_adverse") else "positive"
+        overview_rows.append(row(f"{city}天气", f"{info.get('weather', '多云')} {info.get('temperature_c', '')}°C", tone))
+    cards = [card("trip_overview", "差旅总览", trip.title, route, overview_rows, tone="positive")]
+
+    leg_rows = []
+    has_leg_alert = False
+    for leg in trip.legs:
+        svc = f"{leg.service_no} " if leg.service_no else ""
+        overnight = " [跨夜]" if leg.crosses_midnight else ""
+        arr = f" → {_fmt_dt(leg.arrive_at)}" if leg.arrive_at else ""
+        tone = "attention" if leg.status in {"delayed", "cancelled"} else ("positive" if leg.status == "booked" else "neutral")
+        if leg.status in {"delayed", "cancelled"}:
+            has_leg_alert = True
+        leg_rows.append(row(
+            f"{_leg_direction_label(leg.direction)} · {svc}{leg.origin_city}→{leg.destination_city}".strip(),
+            f"{_leg_mode_label(leg.mode)} · {_fmt_dt(leg.depart_at)}{arr}{overnight} · {_leg_status_label(leg.status)}",
+            tone,
+        ))
+    cards.append(card("legs", "交通班次", f"{len(trip.legs)} 段交通" if trip.legs else "待补充交通",
+                      rows=leg_rows, tone="attention" if has_leg_alert else "positive"))
+
+    stay_act_rows = []
+    for stay in trip.stays:
+        late = " · 晚到入住" if stay.late_check_in else ""
+        stay_act_rows.append(row(f"住宿 · {stay.city}", f"{stay.name}{late}",
+                                 "positive" if stay.status == "booked" else "neutral"))
+    for act in trip.activities:
+        tag = " [户外]" if act.is_outdoor else ""
+        tone = "attention" if act.status == "disrupted" else "neutral"
+        stay_act_rows.append(row(f"安排 · {act.title}", f"{_fmt_dt(act.start_at)}{tag}", tone))
+    cards.append(card("stays_activities", "住宿与餐玩",
+                      f"{len(trip.stays)} 处住宿 · {len(trip.activities)} 项安排", rows=stay_act_rows))
+
+    if trip.disruptions:
+        dis_rows = [row(d.summary[:40], f"{d.plan_b_title}", "attention") for d in trip.disruptions]
+        cards.append(card("disruptions", "异常预警与 Plan B", f"{len(trip.disruptions)} 项异常预警",
+                          "建议核对后一键切换备选方案", rows=dis_rows, tone="attention"))
+
+    done = sum(1 for item in trip.checklist if item.checked)
+    chk_rows = [row(item.label, "已完成" if item.checked else "待准备", "positive" if item.checked else "neutral")
+                for item in trip.checklist]
+    cards.append(card("checklist", "行前准备清单", f"{done} / {len(trip.checklist)} 已完成" if trip.checklist else "暂无清单",
+                      rows=chk_rows))
+    return cards
+
+
 def cards_for(state, fallback=()):
+    if state.get("trip"):
+        return travel_cards(state["trip"], state.get("mcp_enrichment"))
     if state.get("plan"):
         return party_cards(state["plan"], state.get("scheduled_at"), state.get("restaurant"))
     items = state.get("items")

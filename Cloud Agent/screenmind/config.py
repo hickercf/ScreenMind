@@ -53,9 +53,15 @@ class Settings:
     caldav_username: str = ""
     caldav_password: str = field(default="", repr=False)
     amap_web_key: str = field(default="", repr=False)
+    fallback_base_url: str = ""
+    fallback_model: str = ""
+    fallback_model_key: str = field(default="", repr=False)
+    disable_thinking: bool = False
 
     def __post_init__(self):
-        if self.memory_mode not in {"basic", "hybrid", "structured"} or self.memory_extractor not in {"raw", "simplemem", "structured"} or self.embedding not in {"hash-demo", "qwen"}:
+        if (self.memory_mode not in {"basic", "hybrid", "structured", "fts5"}
+                or self.memory_extractor not in {"raw", "simplemem", "structured"}
+                or self.embedding not in {"hash-demo", "qwen", "fts5-graph"}):
             raise ValueError("Invalid memory configuration")
         if self.caldav_url:
             url = urlparse(self.caldav_url)
@@ -68,13 +74,21 @@ class Settings:
         if self.task_timeout <= 0 or self.model_timeout <= 0:
             raise ValueError("Timeouts must be positive")
         if self.provider != "mock" or self.memory_extractor in {"simplemem", "structured"} or self.memory_planning or self.evidence_review:
-            url = urlparse(self.base_url)
-            if not (self.model_key and self.model and url.hostname):
-                raise ValueError("Real mode requires MODEL_BASE_URL, MODEL and MODEL_API_KEY")
-            if url.scheme != "https" and not (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}):
-                raise ValueError("Use HTTPS for remote model endpoints")
-            if url.username or url.password or url.query or url.fragment:
-                raise ValueError("Model base URL must not include credentials, query or fragment")
+            self._validate_model_endpoint(self.base_url, self.model, self.model_key, "Real mode")
+        if self.fallback_base_url or self.fallback_model or self.fallback_model_key:
+            eff_url = self.fallback_base_url or self.base_url
+            eff_key = self.fallback_model_key or self.model_key
+            self._validate_model_endpoint(eff_url, self.fallback_model, eff_key, "Fallback model")
+
+    @staticmethod
+    def _validate_model_endpoint(base_url, model, model_key, label):
+        url = urlparse(base_url)
+        if not (model_key and model and url.hostname):
+            raise ValueError(f"{label} requires MODEL_BASE_URL, MODEL and MODEL_API_KEY")
+        if url.scheme != "https" and not (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}):
+            raise ValueError("Use HTTPS for remote model endpoints")
+        if url.username or url.password or url.query or url.fragment:
+            raise ValueError("Model base URL must not include credentials, query or fragment")
 
     @classmethod
     def from_env(cls, env_file=None):
@@ -105,5 +119,9 @@ class Settings:
             caldav_username=values.get("SCREENMIND_CALDAV_USERNAME", ""),
             caldav_password=values.get("SCREENMIND_CALDAV_PASSWORD", ""),
             amap_web_key=values.get("SCREENMIND_AMAP_WEB_KEY", "").strip(),
+            fallback_base_url=values.get("SCREENMIND_FALLBACK_MODEL_BASE_URL", "").rstrip("/"),
+            fallback_model=values.get("SCREENMIND_FALLBACK_MODEL", "").strip(),
+            fallback_model_key=values.get("SCREENMIND_FALLBACK_MODEL_API_KEY", "").strip(),
+            disable_thinking=values.get("SCREENMIND_DISABLE_THINKING", "false").lower() == "true",
         )
 

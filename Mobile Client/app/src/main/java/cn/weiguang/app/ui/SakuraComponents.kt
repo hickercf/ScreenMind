@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,19 +28,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.weiguang.app.R
 
+private val SakuraPetals = listOf(0.12f to 0.25f, 0.31f to 0.15f, 0.94f to 0.13f, 0.90f to 0.77f, 0.42f to 0.88f)
+
 @Composable
 internal fun SakuraStatusCard(title: String, detail: String, modifier: Modifier = Modifier, active: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(26.dp)
+    val shape = remember { RoundedCornerShape(26.dp) }
+    val bgBrush = remember(colors.primaryContainer, colors.surface) {
+        Brush.linearGradient(listOf(colors.primaryContainer, colors.surface))
+    }
+    val petalColor = remember(colors.primary) { colors.primary.copy(alpha = .14f) }
     Box(modifier.fillMaxWidth().clip(shape)
-        .background(Brush.linearGradient(listOf(colors.primaryContainer, colors.surface)))
+        .background(bgBrush)
         .border(1.dp, colors.outlineVariant, shape)) {
         Canvas(Modifier.matchParentSize()) {
-            val petals = listOf(0.12f to 0.25f, 0.31f to 0.15f, 0.94f to 0.13f, 0.90f to 0.77f, 0.42f to 0.88f)
-            petals.forEachIndexed { index, (x, y) ->
+            val petalSize = Size(8.dp.toPx(), 4.dp.toPx())
+            val halfOffset = Offset(4.dp.toPx(), 2.dp.toPx())
+            SakuraPetals.forEachIndexed { index, (x, y) ->
                 val center = Offset(size.width * x, size.height * y)
                 rotate(if (index % 2 == 0) -32f else 38f, center) {
-                    drawOval(colors.primary.copy(alpha = .14f), center - Offset(4.dp.toPx(), 2.dp.toPx()), Size(8.dp.toPx(), 4.dp.toPx()))
+                    drawOval(petalColor, center - halfOffset, petalSize)
                 }
             }
         }

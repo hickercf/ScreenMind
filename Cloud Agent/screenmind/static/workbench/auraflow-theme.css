@@ -1,0 +1,152 @@
+@charset "UTF-8";
+/* ==========================================================================
+   ScreenMind Cloud Workbench — AuraFlow Obsidian & Porcelain Glass Harmonization
+   Preserves all Astryx / workbench-appearance.cjs WCAG & luminance contracts.
+   ========================================================================== */
+
+:root {
+  color-scheme: light dark;
+  --canvas: #f1f6fc;
+}
+
+[data-astryx-theme="neutral"] {
+  --ink: #0f1f3a;
+  --muted: #435978;
+  --accent: #0b63ce;
+  --accent-ink: #0b4b9b;
+  --sidebar: #e8f0fb;
+  --faint: #f7faff;
+  --surface: #ffffff;
+  --line: #d4e1f2;
+  --control-border: #b3c5df;
+  --soft: #e6f0fd;
+  --selected: #dcebff;
+  --selected-border: #8eb5f5;
+
+  --attention-bg: #fdf1d8;
+  --attention-ink: #6b4109;
+  --attention-line: #ebd09b;
+  --error-bg: #fde9e7;
+  --error-ink: #8f2d21;
+  --error-line: #efbebb;
+
+  --hero-start: #0b2249;
+  --hero-end: #0e4d8a;
+  --hero-ink: #f8fbff;
+  --hero-secondary: #d7ecff;
+  --hero-line: #1e5b99;
+  --hero-paper: #f3f9ff;
+  --hero-paper-shade: #d5e8ff;
+  --hero-tab-back: #38bdf8;
+  --hero-tab-mid: #7dd3fc;
+  --hero-rule: #2563a8;
+
+  --panel-shadow: 0 4px 16px -6px rgba(15, 31, 58, 0.08), 0 18px 42px -28px rgba(11, 99, 206, 0.16);
+  --radius-panel: 24px;
+  --radius-inset: 16px;
+  --radius-control: 13px;
+
+  --color-accent: var(--accent);
+  --color-on-accent: #ffffff;
+  --color-accent-muted: var(--selected);
+  --color-text-accent: var(--accent-ink);
+  --color-text-primary: var(--ink);
+  --color-text-secondary: var(--muted);
+  --color-icon-secondary: var(--muted);
+  --color-neutral: var(--soft);
+  --color-background-body: var(--canvas);
+  --color-background-surface: var(--surface);
+  --color-background-muted: var(--soft);
+  --color-border: var(--line);
+  --focus-outline-color: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #060a14;
+  }
+
+  [data-astryx-theme="neutral"] {
+    --ink: #eef4ff;
+    --muted: #a9bcd8;
+    --accent: #5cc8ff;
+    --accent-ink: #9ad6ff;
+    --sidebar: #09101f;
+    --faint: #0b1324;
+    --surface: #0d1526;
+    --line: #22324d;
+    --control-border: #486085;
+    --soft: #182742;
+    --selected: #173056;
+    --selected-border: #4b86d1;
+
+    --attention-bg: #382616;
+    --attention-ink: #ffd08a;
+    --attention-line: #6d4d2a;
+    --error-bg: #451e22;
+    --error-ink: #ffb6be;
+    --error-line: #7a3942;
+
+    --hero-start: #0a1b3d;
+    --hero-end: #0f396b;
+    --hero-ink: #f4f9ff;
+    --hero-secondary: #c5e3ff;
+    --hero-line: #27588f;
+    --hero-paper: #cde5ff;
+    --hero-paper-shade: #99c2f2;
+    --hero-tab-back: #2563a8;
+    --hero-tab-mid: #4ba3e3;
+    --hero-rule: #3b6ca8;
+
+    --panel-shadow: 0 14px 38px -18px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --color-on-accent: #041529;
+  }
+}
+
+.workbench {
+  background:
+    radial-gradient(ellipse 68% 40% at 24% -4%, rgba(0, 229, 255, 0.08), transparent 62%),
+    radial-gradient(ellipse 52% 36% at 88% 92%, rgba(192, 132, 252, 0.07), transparent 60%),
+    var(--canvas);
+}
+
+.sidebar {
+  background: linear-gradient(180deg, var(--faint), var(--sidebar) 460px);
+}
+
+.topbar {
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.intro {
+  background:
+    radial-gradient(ellipse 70% 90% at 88% 12%, rgba(0, 229, 255, 0.24), transparent 62%),
+    linear-gradient(115deg, var(--hero-start), var(--hero-end));
+  box-shadow: var(--panel-shadow);
+}
+
+.panel {
+  border-color: var(--line);
+  box-shadow: var(--panel-shadow);
+}
+
+.task-item.active {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.event-item::before {
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.45);
+}
+
+.workbench .astryx-button[data-variant="primary"] {
+  box-shadow: 0 8px 22px -10px rgba(11, 99, 206, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workbench .astryx-button,
+  .progress-ring {
+    animation: none;
+    transition: none;
+  }
+}

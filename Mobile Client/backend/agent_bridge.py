@@ -4,6 +4,7 @@ No client-supplied owner, no model calls inside the mobile database transaction.
 The legacy /v1/decisions rule provider remains an explicitly labeled compatibility path.
 """
 import asyncio
+from collections import OrderedDict
 from contextlib import AsyncExitStack, asynccontextmanager, closing
 from dataclasses import dataclass, field, replace
 import hashlib
@@ -12,7 +13,9 @@ import os
 from pathlib import Path
 import secrets
 import sqlite3
+import sys
 from time import monotonic
+from urllib.parse import urlparse
 from uuid import UUID
 
 import httpx
@@ -54,17 +57,59 @@ class AccountRequests:
     count: int = 0
 
 
+SQLITE_BUSY_TIMEOUT_MS = 5000
+SQLITE_SYNCHRONOUS = 'NORMAL'
+
+
+def _configure_sqlite(conn, *, ensure_wal=True):
+    conn.row_factory = sqlite3.Row
+    conn.execute(f'PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS}')
+    conn.execute(f'PRAGMA synchronous={SQLITE_SYNCHRONOUS}')
+    if not ensure_wal:
+        return None
+    mode = str(conn.execute('PRAGMA journal_mode').fetchone()[0]).lower()
+    if mode != 'wal':
+        mode = str(conn.execute('PRAGMA journal_mode=WAL').fetchone()[0]).lower()
+    return mode == 'wal'
+
+
+def _process_rss_mb():
+    try:
+        for line in Path('/proc/self/status').read_text(encoding='utf-8').splitlines():
+            if line.startswith('VmRSS:'):
+                return round(int(line.split()[1]) / 1024.0, 2)
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        import resource
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return round(rss / (1024.0 * 1024.0) if sys.platform == 'darwin' else rss / 1024.0, 2)
+    except Exception:
+        return 0.0
+
+
 class AgentHub:
     max_open = 8
     idle_seconds = 60
+    sqlite_busy_timeout_ms = SQLITE_BUSY_TIMEOUT_MS
+    sqlite_synchronous = SQLITE_SYNCHRONOUS
 
     def __init__(self, database_path, settings=None):
         self.database_path = database_path
         self.settings = settings or Settings.from_env()
         self.root = Path(os.getenv('WEIGUANG_AGENT_ROOT', str(database_path().parent / 'agents'))).resolve()
-        self.entries = {}
+        env_max = os.getenv('WEIGUANG_MAX_WORKSPACES')
+        if env_max:
+            self.max_open = max(1, int(env_max))
+        env_idle = os.getenv('WEIGUANG_WORKSPACE_IDLE_SECONDS')
+        if env_idle is not None and env_idle != '':
+            self.idle_seconds = max(0.0, float(env_idle))
+        self.entries = OrderedDict()
         self.locks = {}
         self.open_lock = asyncio.Lock()
+        self.evicted_count = 0
+        self._started_at = monotonic()
+        self._wal_enabled = None
 
     @asynccontextmanager
     async def lock(self, uid):
@@ -79,10 +124,11 @@ class AgentHub:
                 del self.locks[uid]
             if workspace := self.entries.get(uid):
                 workspace.last_used = monotonic()
+                self.entries.move_to_end(uid)
 
     def connect(self):
         conn = sqlite3.connect(self.database_path(), timeout=15)
-        conn.row_factory = sqlite3.Row
+        self._wal_enabled = _configure_sqlite(conn, ensure_wal=True)
         return conn
 
     async def restore_existing(self, uid):
@@ -92,9 +138,13 @@ class AgentHub:
 
     async def entry(self, uid):
         if workspace := self.entries.get(uid):
+            workspace.last_used = monotonic()
+            self.entries.move_to_end(uid)
             return workspace.app, workspace.client
         async with self.open_lock:
             if workspace := self.entries.get(uid):
+                workspace.last_used = monotonic()
+                self.entries.move_to_end(uid)
                 return workspace.app, workspace.client
             if len(self.entries) >= self.max_open:
                 await self.release_idle()
@@ -109,43 +159,105 @@ class AgentHub:
                 client = await starting.enter_async_context(httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=child), base_url='http://agent.internal',
                     headers={'Authorization': 'Bearer ' + key}, timeout=40))
+                _configure_sqlite(child.state.store.db, ensure_wal=True)
                 child.state.store.db.execute('''CREATE TABLE IF NOT EXISTS mobile_evidence(
                     event_id TEXT NOT NULL, revision INTEGER NOT NULL, work_id TEXT NOT NULL,
                     screen_id TEXT NOT NULL, PRIMARY KEY(event_id,revision,work_id))''')
                 self.entries[uid] = Workspace(child, client, starting.pop_all(), monotonic())
+                self.entries.move_to_end(uid)
             return child, client
 
+    def _is_evictable(self, uid, workspace):
+        if uid in self.locks:
+            return False
+        store = workspace.app.state.store
+        if any(not task.done() for task in workspace.app.state.runtime.running.values()):
+            return False
+        if store.db.execute("""SELECT 1 FROM tasks WHERE owner=? AND status IN ('queued','running')
+            UNION ALL SELECT 1 FROM external_actions WHERE owner=? AND status IN ('authorized','executing','reconciling')
+            LIMIT 1""", (uid, uid)).fetchone():
+            return False
+        if store.memory_service and (store.memory_service.lock.locked() or store.db.execute(
+            """SELECT 1 FROM memory_jobs WHERE owner=? AND
+            (status='running' OR (status IN ('pending','delete_pending') AND attempts<3)) LIMIT 1""", (uid,)
+        ).fetchone()):
+            return False
+        return True
+
+    async def _close_workspace(self, uid, workspace):
+        # Remove before yielding. A concurrent request for this account will join open_lock.
+        self.entries.pop(uid, None)
+        try:
+            workspace.app.state.store.db.execute('PRAGMA wal_checkpoint(PASSIVE)')
+        except sqlite3.Error:
+            pass
+        closing_task = asyncio.create_task(workspace.lifetime.aclose())
+        try:
+            await asyncio.shield(closing_task)
+        except asyncio.CancelledError:
+            await closing_task
+            raise
+        finally:
+            self.evicted_count += 1
+
     async def release_idle(self):
-        cutoff = monotonic() - self.idle_seconds
-        for uid, workspace in sorted(self.entries.items(), key=lambda item: item[1].last_used):
-            if uid in self.locks or workspace.last_used > cutoff:
-                continue
-            store = workspace.app.state.store
-            if any(not task.done() for task in workspace.app.state.runtime.running.values()):
-                continue
-            if store.db.execute("""SELECT 1 FROM tasks WHERE owner=? AND status IN ('queued','running')
-                UNION ALL SELECT 1 FROM external_actions WHERE owner=? AND status IN ('authorized','executing','reconciling')
-                LIMIT 1""", (uid, uid)).fetchone():
-                continue
-            if store.memory_service and (store.memory_service.lock.locked() or store.db.execute(
-                """SELECT 1 FROM memory_jobs WHERE owner=? AND
-                (status='running' OR (status IN ('pending','delete_pending') AND attempts<3)) LIMIT 1""", (uid,)
-            ).fetchone()):
-                continue
-            # Remove before yielding. A concurrent request for this account will join open_lock.
-            del self.entries[uid]
-            closing_task = asyncio.create_task(workspace.lifetime.aclose())
-            try:
-                await asyncio.shield(closing_task)
-            except asyncio.CancelledError:
-                await closing_task
-                raise
-            return
-        raise HTTPException(503, '云端正在处理其他请求，请稍后再试。', headers={'Retry-After': '5'})
+        now = monotonic()
+        cutoff = now - self.idle_seconds
+        ordered = sorted(list(self.entries.items()), key=lambda item: item[1].last_used)
+        expired = [(uid, ws) for uid, ws in ordered if ws.last_used <= cutoff and self._is_evictable(uid, ws)]
+        if expired:
+            for uid, ws in expired:
+                if uid in self.entries and self._is_evictable(uid, ws):
+                    await self._close_workspace(uid, ws)
+            if len(self.entries) < self.max_open:
+                return
+        # Safe LRU eviction: evict the least-recently-used idle workspace(s) so 2C2G handles unlimited users.
+        while len(self.entries) >= self.max_open:
+            ordered = sorted(list(self.entries.items()), key=lambda item: item[1].last_used)
+            victim = next(((uid, ws) for uid, ws in ordered if self._is_evictable(uid, ws)), None)
+            if victim is None:
+                raise HTTPException(503, '云端正在处理其他请求，请稍后再试。', headers={'Retry-After': '5'})
+            await self._close_workspace(*victim)
+
+    def metrics(self):
+        if self._wal_enabled is None:
+            path = self.database_path()
+            if path.is_file():
+                try:
+                    with closing(sqlite3.connect(path, timeout=5)) as conn:
+                        mode = str(conn.execute('PRAGMA journal_mode').fetchone()[0]).lower()
+                        self._wal_enabled = (mode == 'wal')
+                except sqlite3.Error:
+                    self._wal_enabled = False
+        busy = sum(
+            1 for uid, ws in list(self.entries.items())
+            if uid in self.locks or any(not task.done() for task in ws.app.state.runtime.running.values())
+        )
+        model = self.settings.model if self.settings.provider != 'mock' else 'deterministic-demo'
+        return {
+            'active_workspaces': len(self.entries),
+            'max_workspaces': self.max_open,
+            'busy_workspaces': busy,
+            'evicted_count': self.evicted_count,
+            'idle_seconds': self.idle_seconds,
+            'rss_mb': _process_rss_mb(),
+            'provider': self.settings.provider,
+            'model': model,
+            'base_url_host': urlparse(self.settings.base_url).hostname or '',
+            'amap_enabled': bool(self.settings.amap_web_key),
+            'wal_enabled': bool(self._wal_enabled),
+            'sqlite_busy_timeout_ms': self.sqlite_busy_timeout_ms,
+            'sqlite_synchronous': self.sqlite_synchronous,
+            'uptime_seconds': round(monotonic() - self._started_at, 1),
+        }
 
     async def close(self):
         async with self.open_lock, AsyncExitStack() as closing_workspaces:
             for workspace in self.entries.values():
+                try:
+                    workspace.app.state.store.db.execute('PRAGMA wal_checkpoint(PASSIVE)')
+                except sqlite3.Error:
+                    pass
                 closing_workspaces.push_async_callback(workspace.lifetime.aclose)
             self.entries.clear()
 
@@ -262,8 +374,8 @@ def install(app, main):
 
     def authenticated_user(authorization: str | None = Header(default=None)):
         # Read and close auth connection before any await. Do not inherit BEGIN IMMEDIATE.
-        with closing(sqlite3.connect(main.database_path())) as conn:
-            conn.row_factory = sqlite3.Row
+        with closing(sqlite3.connect(main.database_path(), timeout=15)) as conn:
+            _configure_sqlite(conn, ensure_wal=False)
             return main.session_user(authorization, conn)
 
     async def forward(request, user, method, path, body=None):
@@ -277,7 +389,9 @@ def install(app, main):
 
     @router.get('/health')
     async def health(request: Request, user=Depends(authenticated_user)):
-        return await forward(request, user, 'GET', 'health')
+        result = await forward(request, user, 'GET', 'health')
+        result['hub'] = request.app.state.agent_hub.metrics()
+        return result
 
     @router.get('/subagents')
     async def subagents(request: Request, user=Depends(authenticated_user)):

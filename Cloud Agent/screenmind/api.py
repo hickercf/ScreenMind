@@ -8,8 +8,9 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from pydantic import Field
 from .config import Settings
-from .models import ActionInput, ScreenInput, TaskInput, WorkInput, WorkResolutionInput
+from .models import ActionInput, Identifier, ScreenInput, StrictModel, TaskInput, WorkInput, WorkResolutionInput
 from .interactions import InteractionResponse, interaction_adapter
 from .agents import Registry
 from .providers import CompatibleProvider, MockProvider
@@ -45,6 +46,17 @@ class ProcessLock:
         self.file.close()
 
 
+class RouteSuggestInput(StrictModel):
+    instruction: str = Field(default="", max_length=4000)
+    screen_ids: list[Identifier] = Field(default_factory=list, max_length=20)
+    screen_texts: list[str] = Field(default_factory=list, max_length=20)
+
+
+class MCPCallInput(StrictModel):
+    tool: Identifier
+    arguments: dict = Field(default_factory=dict)
+
+
 def create_app(settings=None, provider=None, registry=None, memory_provider=None):
     settings = settings or Settings.from_env()
     registry = registry or Registry()
@@ -54,16 +66,21 @@ def create_app(settings=None, provider=None, registry=None, memory_provider=None
         lock = ProcessLock(settings.db_path)
         store = None
         runtime = None
+        hybrid_index = None
         try:
             store = Store(settings.db_path, settings.owner, registry, memory_provider)
             app.state.memory_error = None
-            if settings.memory_mode in {"hybrid", "structured"}:
+            if settings.memory_mode in {"hybrid", "structured", "fts5"}:
                 try:
-                    from .retrieval import LanceIndex, HashDemoEmbedding, QwenEmbedding
+                    from .retrieval import FTS5GraphEncoder, LanceIndex, HashDemoEmbedding, QwenEmbedding, SQLiteHybridIndex
                     from .simplemem_adapter import RawExtractor, SimpleMemExtractor
                     from .memory_service import MemoryService
                     from .research_memory import StructuredExtractor, IntentPlanner, NoEmbedding, NoVectorIndex
-                    if settings.memory_mode == "structured":
+                    if settings.memory_mode == "fts5" or settings.embedding == "fts5-graph":
+                        encoder = FTS5GraphEncoder()
+                        hybrid_index = SQLiteHybridIndex(settings.index_path)
+                        index = hybrid_index
+                    elif settings.memory_mode == "structured":
                         encoder, index = NoEmbedding(), NoVectorIndex()
                     else:
                         encoder = (await asyncio.to_thread(QwenEmbedding, settings.embedding_model_path)
@@ -83,11 +100,14 @@ def create_app(settings=None, provider=None, registry=None, memory_provider=None
             selected = provider or (MockProvider(settings.mock_delay, registry) if settings.provider == "mock" else CompatibleProvider(settings))
             runtime = Runtime(store, selected, settings)
             app.state.store, app.state.runtime = store, runtime
+            app.state.mcp_gateway = runtime.worker.mcp_gateway
             await runtime.start()
             yield
         finally:
             if runtime:
                 await runtime.close()
+            if hybrid_index:
+                hybrid_index.close()
             if store:
                 store.close()
             lock.close()
@@ -144,12 +164,29 @@ def create_app(settings=None, provider=None, registry=None, memory_provider=None
         background_ok = all(not t.done() for t in app.state.runtime.background)
         return {"status": "ok" if scheduler and not scheduler.done() and background_ok else "degraded",
                 "provider": settings.provider, "model": settings.model if settings.provider != "mock" else "deterministic-demo",
-                "concurrency": settings.concurrency, "scope": "single-user", "router": "registry-and-work-binding",
+                "concurrency": settings.concurrency, "scope": "single-user", "router": "hybrid-two-stage",
                 "memory_mode": app.state.store.memory_service.mode if app.state.store.memory_service else "basic",
                 "memory_requested": settings.memory_mode, "memory_error": app.state.memory_error,
                 "memory_planning": bool(app.state.store.memory_service and app.state.store.memory_service.planner),
                 "evidence_review": settings.evidence_review,
-                "action_tools": list(app.state.actions.tools)}
+                "action_tools": list(app.state.actions.tools),
+                "mcp_tools": [t["name"] for t in app.state.mcp_gateway.list_tools()],
+                "subagents": [a["id"] for a in registry.catalog()]}
+
+    @app.post("/api/router/suggest")
+    async def suggest_route(body: RouteSuggestInput):
+        loaded = [app.state.store.get_screen(sid) for sid in body.screen_ids]
+        loaded.extend(t for t in body.screen_texts if isinstance(t, str) and t.strip())
+        return app.state.store.router.suggest_route(loaded, body.instruction, app.state.store.list_works())
+
+    @app.get("/api/mcp/tools")
+    async def mcp_tools():
+        return {"mode": app.state.mcp_gateway.mode, "tools": app.state.mcp_gateway.list_tools()}
+
+    @app.post("/api/mcp/call")
+    async def mcp_call(body: MCPCallInput):
+        result, trace = await app.state.mcp_gateway.execute(body.tool, body.arguments)
+        return {"result": result, "trace": trace}
 
     @app.get("/api/contracts")
     async def contracts():

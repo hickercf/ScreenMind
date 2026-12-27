@@ -1,13 +1,12 @@
 """Durable indexing outside SQLite transactions; retrieval always returns original evidence."""
 import asyncio
 from copy import deepcopy
-import hashlib
 import json
 import time
 
 from .memory import screen_with_refs
-from .retrieval import terms
-from .store import encode, now
+from .retrieval import SQLiteHybridIndex, lexical_scores, terms
+from .store import encode
 
 
 def observed_call(component, method, *args):
@@ -82,13 +81,24 @@ class MemoryService:
                     'succeeded': extraction_error is None, **usage})
             if extraction_error:
                 raise extraction_error
-            vector = (await asyncio.to_thread(self.encoder.encode, [entry["text"]]))[0]
+            is_fts5 = isinstance(self.index, SQLiteHybridIndex)
+            if is_fts5:
+                payload = {
+                    "text": entry["text"],
+                    "message_at": record["timestamp"],
+                    "speaker": record["speaker"],
+                    "keywords": entry.get("keywords", []),
+                    "persons": entry.get("persons", []),
+                    "entities": entry.get("entities", []),
+                }
+            else:
+                payload = (await asyncio.to_thread(self.encoder.encode, [entry["text"]]))[0]
             current = self.store.db.execute("SELECT generation,status FROM memory_jobs WHERE owner=? AND work_id=? AND source_ref=?",
                                             (self.store.owner, wid, ref)).fetchone()
             if current["generation"] != generation or not source_record(self.store, wid, ref):
                 return True
             async with self.lock:
-                await asyncio.to_thread(self.index.put, self.store.owner, wid, ref, vector)
+                await asyncio.to_thread(self.index.put, self.store.owner, wid, ref, payload)
             current = self.store.db.execute("SELECT generation FROM memory_jobs WHERE owner=? AND work_id=? AND source_ref=?",
                                             (self.store.owner, wid, ref)).fetchone()
             if current[0] != generation or not source_record(self.store, wid, ref):
@@ -145,15 +155,26 @@ class MemoryService:
             query_terms = terms(query)
             for text in queries[1:] + (plan['keywords'] + plan['entities'] if plan else []):
                 query_terms.update(terms(text))
-            from .retrieval import lexical_scores
             lexical_weights = lexical_scores({r: e['text'] for r, e in entries.items()}, query_terms)
             lexical = sorted((r for r in entries if lexical_weights[r] > 0), key=lambda r: lexical_weights[r], reverse=True)[:12]
             symbolic_query = ' '.join(queries + (plan['entities'] if plan else []))
             symbolic = [r for r in entries if any(v and v in symbolic_query for k in ("keywords", "persons", "entities") for v in entries[r].get(k, []))][:12]
             degraded = planning_error is not None
+            semantic, fts5_hits, graph_hits, conflicts = [], [], [], []
+            is_fts5 = isinstance(self.index, SQLiteHybridIndex)
             try:
-                semantic = []
-                if self.mode != 'structured':
+                if is_fts5:
+                    for q_text in queries:
+                        async with self.lock:
+                            detail = await asyncio.to_thread(self.index.search_detailed, self.store.owner, wid, q_text, 12)
+                        semantic.extend(r for r in detail["refs"] if r in entries and r not in semantic)
+                        fts5_hits.extend(r for r in detail["fts5_hits"] if r in entries and r not in fts5_hits)
+                        graph_hits.extend(r for r in detail["graph_hits"] if r in entries and r not in graph_hits)
+                        for c in detail["conflicts"]:
+                            live_refs = [r for r in c["source_refs"] if r in entries]
+                            if len(live_refs) >= 2:
+                                conflicts.append({**c, "source_refs": live_refs})
+                elif self.mode != 'structured':
                     vectors = await asyncio.to_thread(self.encoder.encode, queries, True)
                     for vector in vectors:
                         async with self.lock:
@@ -162,9 +183,9 @@ class MemoryService:
             except Exception:
                 semantic, degraded = [], True
             scores = {}
-            for ranking in (semantic, lexical, symbolic):
+            for ranking in (semantic, fts5_hits, graph_hits, lexical, symbolic):
                 for rank, ref in enumerate(ranking):
-                    scores[ref] = scores.get(ref, 0) + 1/(60 + rank + 1)
+                    scores[ref] = scores.get(ref, 0) + 1 / (60 + rank + 1)
             # Raw supplementation for jobs that have not completed indexing, including failed jobs.
             pending = self.store.db.execute("""SELECT source_ref FROM memory_jobs WHERE owner=? AND work_id=?
                 AND status NOT IN ('done','deleted','delete_pending') ORDER BY rowid DESC LIMIT 100""", (self.store.owner, wid))
@@ -199,14 +220,36 @@ class MemoryService:
                 seen.update(refs)
                 history.append(item)
                 size += cost
-            base.update(mode=self.mode + ('-degraded' if degraded else ''), history=history, history_chars_used=size,
-                        retrieval={"encoder": self.encoder.name, "extractor": self.extractor.name,
-                                   "indexed_candidates": len(entries), "unindexed_candidates": len(raw),
-                                   "semantic_vectors": self.mode != 'structured',
-                                   "plan": plan, "planning_error": planning_error,
-                                   "planning_usage": planning_usage,
-                                   "selected_source_refs": list(dict.fromkeys(chosen)),
-                                   "elapsed_ms": round((time.monotonic()-started)*1000)})
+            # Deduplicate conflicts by (entity, kind)
+            unique_conflicts = []
+            seen_c = set()
+            for c in conflicts:
+                key = (c["entity"], c["kind"])
+                if key not in seen_c:
+                    seen_c.add(key)
+                    unique_conflicts.append(c)
+            base.update(
+                mode=self.mode + ('-degraded' if degraded else ''),
+                history=history,
+                history_chars_used=size,
+                conflicts=unique_conflicts[:8],
+                retrieval={
+                    "encoder": self.encoder.name,
+                    "extractor": self.extractor.name,
+                    "indexed_candidates": len(entries),
+                    "unindexed_candidates": len(raw),
+                    "semantic_vectors": (not is_fts5) and self.mode != 'structured',
+                    "fts5_graph": is_fts5,
+                    "fts5_hits": fts5_hits[:12],
+                    "graph_hits": graph_hits[:12],
+                    "conflicts_detected": len(unique_conflicts),
+                    "plan": plan,
+                    "planning_error": planning_error,
+                    "planning_usage": planning_usage,
+                    "selected_source_refs": list(dict.fromkeys(chosen)),
+                    "elapsed_ms": round((time.monotonic() - started) * 1000),
+                },
+            )
             # No await between validity check and storing the assembled snapshot.
             if self.store.current(task["id"], task["revision"]) and self.store.sources_live(task):
                 self.store.db.execute("UPDATE tasks SET memory_context=? WHERE id=?", (encode(base), task["id"]))

@@ -3,40 +3,98 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>方案看板 · 微光</title>
+  <meta name="color-scheme" content="light dark">
+  <title>方案看板 · ScreenMind 微光</title>
+  <link rel="icon" type="image/png" href="/plan-assets/screenmind.png">
   <link rel="stylesheet" href="/plan-assets/plan.css">
   <script src="/plan-assets/plan.js" defer></script>
 </head>
 <body>
-  <header class="mast"><a href="/plans" class="brand">微光 <span>方案看板</span></a><button id="logout" hidden>退出登录</button></header>
+  <div class="ambient-mesh" aria-hidden="true"></div>
+  <header class="mast">
+    <a href="/plans" class="brand">
+      <img src="/plan-assets/screenmind.png" alt="" class="brand-mark">
+      <span>ScreenMind 微光 <small>AuraFlow 方案看板</small></span>
+    </a>
+    <div class="mast-actions">
+      <a href="/studio" class="studio-link">端云总控台 ↗</a>
+      <button id="theme-toggle" class="ghost-pill" type="button" aria-label="切换深浅色主题">切换深色</button>
+      <button id="logout" class="ghost-pill" type="button" hidden>退出登录</button>
+    </div>
+  </header>
+
   <main>
-    <section id="login-panel" class="login">
+    <section id="login-panel" class="login glass-surface">
+      <span class="kicker">AURAFLOW · SYNCHRONIZED PLAN DECK</span>
       <h1>接着办你的事项</h1>
-      <p>用手机里的微光账号登录，查看同一事项的已确认安排和最新调整。</p>
+      <p class="lead">用手机里的微光账号登录，查看同一事项的已确认安排、候选修订对比并提交调整意见。</p>
       <form id="login" method="post">
-        <label>账号<input id="username" autocomplete="username" required maxlength="32"></label>
-        <label>密码<input id="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+        <label>账号<input id="username" autocomplete="username" required maxlength="32" placeholder="微光账号"></label>
+        <label>密码<input id="password" type="password" autocomplete="current-password" required maxlength="128" placeholder="登录密码"></label>
         <button class="primary" id="sign-in" type="submit">登录</button>
       </form>
+      <p id="login-status" class="status" role="status"></p>
     </section>
+
     <section id="workspace" hidden>
-      <label class="work-label">事项<select id="work-select" aria-label="切换事项"></select></label>
-      <p id="empty" hidden>这个账号还没有事项。请先在微光 App 创建一个事项。</p>
-      <section id="board" class="board" hidden aria-labelledby="work-title">
+      <div class="workspace-bar">
+        <label class="work-label">当前事项<select id="work-select" aria-label="切换事项"></select></label>
+        <div class="workspace-meta">
+          <span id="diff-summary" class="diff-pill" hidden></span>
+        </div>
+      </div>
+
+      <p id="empty" class="empty-card glass-surface" hidden>这个账号还没有事项。请先在微光 App 创建一个事项。</p>
+
+      <section id="board" class="board glass-surface" hidden aria-labelledby="work-title">
         <header class="board-head">
-          <div><p class="eyebrow" id="kind"></p><h1 id="work-title"></h1></div>
-          <div class="modes"><button id="confirmed" aria-pressed="true"></button><button id="candidate" aria-pressed="false" hidden>待确认更新</button></div>
+          <div>
+            <p class="eyebrow" id="kind"></p>
+            <h1 id="work-title"></h1>
+          </div>
+          <div class="modes">
+            <button id="confirmed" type="button" aria-pressed="true"></button>
+            <button id="candidate" type="button" aria-pressed="false" hidden>待确认更新</button>
+          </div>
         </header>
         <p id="change" class="change" hidden></p>
         <p id="no-cards" class="no-cards" hidden>确认第一份方案后会显示在这里。</p>
         <div id="deck" class="deck" tabindex="0" aria-label="方案卡片"></div>
         <footer class="board-footer">
           <output id="position"></output>
-          <div class="arrows"><button id="prev" aria-label="上一张">←</button><button id="next" aria-label="下一张">→</button></div>
+          <div class="arrows">
+            <button id="prev" type="button" aria-label="上一张">←</button>
+            <button id="next" type="button" aria-label="下一张">→</button>
+          </div>
         </footer>
       </section>
     </section>
+
     <p id="status" class="status" role="status"></p>
   </main>
+
+  <div id="card-detail" class="detail-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="detail-title">
+    <div class="detail-sheet glass-surface">
+      <header class="detail-head">
+        <div>
+          <p id="detail-kicker" class="eyebrow">卡片详情</p>
+          <h2 id="detail-title"></h2>
+        </div>
+        <button id="detail-close" type="button" class="close-btn" aria-label="关闭详情">✕</button>
+      </header>
+      <p id="detail-value" class="detail-value"></p>
+      <p id="detail-desc" class="detail-desc" hidden></p>
+      <p id="detail-diff" class="detail-diff" hidden></p>
+      <dl id="detail-rows" class="detail-rows" hidden></dl>
+      <form id="opinion-form" class="opinion-form" hidden>
+        <label for="opinion">提出调整意见（不会立即覆盖已确认版本）</label>
+        <textarea id="opinion" rows="3" maxlength="500" placeholder="例如：希望自由讨论多留十分钟，或改到周六晚上。"></textarea>
+        <p id="opinion-status" class="opinion-status" role="status"></p>
+        <div class="opinion-actions">
+          <button id="opinion-submit" class="primary" type="submit">提交意见并生成新候选</button>
+        </div>
+      </form>
+    </div>
+  </div>
 </body>
 </html>

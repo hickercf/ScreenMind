@@ -195,6 +195,20 @@ fun WeiguangRoot(model: AppViewModel) {
             if (model.message == value) model.message = null
         }
     }
+    LaunchedEffect(model.undoDismissTarget) {
+        val target = model.undoDismissTarget ?: return@LaunchedEffect
+        val (cardId, label) = target
+        val result = snackbar.showSnackbar(
+            message = "已雾化移除「${label.take(18)}」· 已学习防误判",
+            actionLabel = "撤销",
+            duration = SnackbarDuration.Short,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            model.homeUndoDismiss(cardId)
+        } else if (model.undoDismissTarget?.first == cardId) {
+            model.clearUndoDismiss()
+        }
+    }
     BackHandler(page.isNotEmpty() && !model.busy) { page = if (page == "watch") "devices" else "" }
 
     Scaffold(
@@ -342,8 +356,16 @@ fun WeiguangRoot(model: AppViewModel) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     if (destination == "tab-0" && session != null) {
                         MaterialTheme(colorScheme = SakuraLight) {
-                            AuraFlowHomeScreen(model, events, decisions, chooseImage, requestCalendar, { tab = 2 },
-                                sharedClue = { sharedImage?.let { SharedScreenshotCard(model, it, signedIn = true) } })
+                            AuraFlowHomeScreen(
+                                model = model,
+                                events = events,
+                                decisions = decisions,
+                                onImage = chooseImage,
+                                onCalendar = requestCalendar,
+                                onAgent = { tab = 2 },
+                                onPrivacy = { tab = 3 },
+                                sharedClue = { sharedImage?.let { SharedScreenshotCard(model, it, signedIn = true) } },
+                            )
                         }
                         return@Box
                     }
@@ -377,7 +399,14 @@ fun WeiguangRoot(model: AppViewModel) {
                                 destination == "groups" -> GroupScreen(model)
                                 destination == "watch" -> WatchScreen()
                                 destination == "devices" -> DevicesScreen(model, requestCalendar, requestLocation, requestNotification, { page = "watch" })
-                                else -> ProfileScreen(model, onGroups = { page = "groups"; model.loadGroups() }, onDevices = { page = "devices" })
+                                else -> ProfileScreen(
+                                    model = model,
+                                    onGroups = { page = "groups"; model.loadGroups() },
+                                    onDevices = { page = "devices" },
+                                    onCalendar = requestCalendar,
+                                    onLocation = requestLocation,
+                                    onNotify = requestNotification,
+                                )
                             }
                         }
                         Spacer(Modifier.height(14.dp))
@@ -910,6 +939,36 @@ private fun EditorSheet(model: AppViewModel, editor: ClueEditor) {
             if (draft.screenJson != null) {
                 Note("已保留发言人、消息时间与文字位置。修改正文后将作为普通线索保存。")
             }
+            if (draft.source == "screenshot_ocr" || draft.piiMaskedCount > 0) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = cn.weiguang.app.ui.home.AuraColors.Shopping.copy(alpha = 0.11f),
+                    border = BorderStroke(0.75.dp, cn.weiguang.app.ui.home.AuraColors.Shopping.copy(alpha = 0.35f)),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.VerifiedUser,
+                            contentDescription = "端侧隐私护盾",
+                            tint = cn.weiguang.app.ui.home.AuraColors.Shopping,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Text(
+                            text = if (draft.piiMaskedCount > 0) {
+                                val detail = if (draft.piiSummary.isNotBlank()) "（${draft.piiSummary}）" else ""
+                                "端侧护盾已本地拦截脱敏 ${draft.piiMaskedCount} 条敏感信息$detail · 0 张原图上传"
+                            } else {
+                                "端侧护盾已本地扫描 · 未检出手机号/身份证/验证码等敏感信息 · 原图留在手机"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cn.weiguang.app.ui.home.AuraColors.Shopping,
+                        )
+                    }
+                }
+            }
             if (showSpeakers) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
@@ -1033,6 +1092,12 @@ private fun ColumnScope.DevicesScreen(
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
         })
     }
+    PrivacyShieldCard(
+        model = model,
+        onRequestCalendar = onCalendar,
+        onRequestLocation = onLocation,
+        onRequestNotification = onNotify,
+    )
 }
 
 @Composable
@@ -1062,7 +1127,14 @@ private fun ColumnScope.WatchScreen() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColumnScope.ProfileScreen(model: AppViewModel, onGroups: () -> Unit, onDevices: () -> Unit) {
+private fun ColumnScope.ProfileScreen(
+    model: AppViewModel,
+    onGroups: () -> Unit,
+    onDevices: () -> Unit,
+    onCalendar: () -> Unit = {},
+    onLocation: () -> Unit = {},
+    onNotify: () -> Unit = {},
+) {
     val session by model.session.collectAsStateWithLifecycle()
     val theme by model.theme.collectAsStateWithLifecycle()
     var confirmLogout by remember { mutableStateOf(false) }
@@ -1092,6 +1164,12 @@ private fun ColumnScope.ProfileScreen(model: AppViewModel, onGroups: () -> Unit,
             enabled = !model.busy && session?.endpoint != "offline",
         )
     }
+    PrivacyShieldCard(
+        model = model,
+        onRequestCalendar = onCalendar,
+        onRequestLocation = onLocation,
+        onRequestNotification = onNotify,
+    )
     WorkspaceCard {
         Text("外观", style = MaterialTheme.typography.titleLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

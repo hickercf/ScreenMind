@@ -51,6 +51,7 @@ class Store:
         self.db = sqlite3.connect(path, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA busy_timeout=5000")
         self.db.executescript("""
@@ -257,7 +258,8 @@ class Store:
             ids = self.validate_screens(body["screen_ids"])
             wid = body.get("work_id")
             work = self.work_resolver.resolve(ids, wid)
-            agent_id, reason = self.router.route(body, work)
+            decision = self.router.decide(body, work)
+            agent_id, reason = decision["subagent_id"], decision["reason"]
             self.scope_screens(ids, wid)
             tid, timestamp = "task_" + uuid.uuid4().hex[:16], now()
             self.db.execute("INSERT INTO tasks(id,owner,instruction,screen_ids,status,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
@@ -267,6 +269,12 @@ class Store:
             self.db.execute("UPDATE tasks SET interaction_protocol=? WHERE id=?", (body.get("interaction_protocol", "legacy"), tid))
             self.receipt("task", body, tid)
             self.event(tid, "router.dispatched", {"revision": 1, "reason": reason, "subagent_id": agent_id, "work_id": wid})
+            self.event(tid, "router.decided", {
+                "revision": 1, "subagent_id": agent_id, "reason": reason,
+                "confidence": decision["confidence"], "signals": decision["signals"],
+                "work_id": wid, "matched_work_id": decision["matched_work_id"],
+                "stage": decision["stage"], "duration_ms": decision["duration_ms"],
+            })
             self.event(tid, "work.resolved", {"work_id": wid, "reason": "explicit_selection" if wid else "one_off"})
         return self.task(tid), False
 

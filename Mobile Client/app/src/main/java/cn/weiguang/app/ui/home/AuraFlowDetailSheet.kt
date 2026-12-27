@@ -15,6 +15,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.EditCalendar
+import androidx.compose.material.icons.outlined.NearMe
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -45,8 +49,10 @@ fun AuraDetailModalSheet(
     onVaporizeMisjudgment: () -> Unit,
     onOpenSourceClue: ((String) -> Unit)? = null,
     onOpenAgent: (() -> Unit)? = null,
+    deepLinks: List<AuraDeepLink> = emptyList(),
     onToast: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val palette = auraPalette(card.themeKey)
     var forceSandbox by remember(card.id, card.lifecycleStage) { mutableStateOf(false) }
     var intermodalMode by remember(card.id) { mutableStateOf(false) }
@@ -512,11 +518,14 @@ fun AuraDetailModalSheet(
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(Brush.horizontalGradient(listOf(AuraColors.Explore, AuraColors.ExploreGold)))
-                                        .clickable { onToast("已开启步行实景导航前往 ${card.title}") }
+                                        .clickable {
+                                            val targetName = meta?.stops?.getOrNull(meta.currentStopIdx)?.name ?: card.title
+                                            onToast(AuraDeepLinks.openAmapNavigation(context, targetName))
+                                        }
                                         .padding(vertical = 11.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text("开启步行导航 ↗", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("高德步行导航 ↗", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -612,6 +621,24 @@ fun AuraDetailModalSheet(
                     }
                 }
 
+                // Real Android DeepLink Quick Actions (AMap Navigation + Native Calendar Insert + Cloud DeepLinks)
+                if (!card.isMisjudgment) {
+                    val navVenue = when (card.category) {
+                        AuraCategory.DINING -> card.diningPlans.getOrNull(card.selectedPlanIdx)?.let { it.name to it.address }
+                        AuraCategory.TRAVEL -> card.travelPlans.getOrNull(card.selectedPlanIdx)?.let { it.depHub to "" }
+                        AuraCategory.EXPLORE -> (card.exploreMeta?.stops?.firstOrNull()?.name ?: card.title) to ""
+                        else -> card.scheduleDetails?.place?.let { it to "" }
+                    }
+                    AuraDeepLinkActionRow(
+                        card = card,
+                        navName = navVenue?.first,
+                        navAddress = navVenue?.second.orEmpty(),
+                        extraLinks = (card.deepLinks + deepLinks).distinctBy { it.type + it.uri },
+                        accent = palette.accent,
+                        onToast = onToast,
+                    )
+                }
+
                 // Direct link back to real source clue or Cloud Agent if attached
                 if (card.sourceEventId != null && onOpenSourceClue != null && card.category != AuraCategory.OFFICE) {
                     TextButton(onClick = { onDismiss(); onOpenSourceClue(card.sourceEventId) }) {
@@ -623,13 +650,100 @@ fun AuraDetailModalSheet(
     }
 }
 
+@Composable
+internal fun AuraDeepLinkActionRow(
+    card: AuraCard,
+    navName: String?,
+    navAddress: String = "",
+    extraLinks: List<AuraDeepLink> = emptyList(),
+    accent: Color,
+    onToast: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val customLinks = extraLinks.filter { it.type.uppercase() !in setOf("AMAP_NAV", "CALENDAR_INSERT") }
+    val amapOverride = extraLinks.firstOrNull { it.type.uppercase() == "AMAP_NAV" }
+    val targetName = navName?.takeIf { it.isNotBlank() } ?: card.scheduleDetails?.place ?: card.scheduleDetails?.destination
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (!targetName.isNullOrBlank() || amapOverride != null) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f))
+                    .border(0.8.dp, accent.copy(alpha = 0.42f), CircleShape)
+                    .clickable {
+                        onToast(
+                            AuraDeepLinks.openAmapNavigation(
+                                context = context,
+                                name = targetName ?: card.title,
+                                address = navAddress,
+                                customUri = amapOverride?.uri,
+                                fallbackUrl = amapOverride?.fallbackUrl,
+                            )
+                        )
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(Icons.Outlined.NearMe, null, tint = accent, modifier = Modifier.size(14.dp))
+                Text(amapOverride?.label?.ifBlank { "高德导航" } ?: "高德导航", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(AuraColors.Tint)
+                .border(0.8.dp, AuraColors.HairlineStrong, CircleShape)
+                .clickable {
+                    onToast(
+                        AuraDeepLinks.openNativeCalendarInsert(
+                            context = context,
+                            title = card.title,
+                            startIso = card.scheduledAt,
+                            endIso = card.endsAt,
+                            location = listOfNotNull(targetName, navAddress.takeIf { it.isNotBlank() }).joinToString(" · "),
+                            description = card.originalText.ifBlank { card.subtitle },
+                            allDay = card.allDay,
+                        )
+                    )
+                }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(Icons.Outlined.EditCalendar, null, tint = AuraColors.TextPrimary, modifier = Modifier.size(14.dp))
+            Text("写入系统日历", color = AuraColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+        customLinks.forEach { link ->
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(AuraColors.CardSolidTop)
+                    .border(0.8.dp, AuraColors.Hairline, CircleShape)
+                    .clickable { onToast(AuraDeepLinks.openDeepLink(context, link, card, targetName.orEmpty())) }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(Icons.Outlined.OpenInNew, null, tint = AuraColors.Travel, modifier = Modifier.size(14.dp))
+                Text(link.label.ifBlank { "快捷直达" }, color = AuraColors.Travel, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GapSuggestionSheet(
     afterCard: AuraCard,
     onDismiss: () -> Unit,
-    onInsertSpot: (GapSpot) -> Unit
+    onInsertSpot: (GapSpot) -> Unit,
+    onToast: (String) -> Unit = {},
 ) {
+    val context = LocalContext.current
     val spots = afterCard.connectorToNext?.gapSpots?.ifEmpty { AuraFlowEngine.defaultGapSpots() } ?: AuraFlowEngine.defaultGapSpots()
     val gapHours = afterCard.connectorToNext?.gapHours ?: "3.5h"
     ModalBottomSheet(
@@ -641,9 +755,9 @@ fun GapSuggestionSheet(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("日程空档", color = AuraColors.Explore, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
+            Text("日程空档 · 线间补白", color = AuraColors.Explore, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
             Text("空档 $gapHours · 顺路轻去处推荐", color = AuraColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text("基于当前位置挑选 ${spots.size} 个顺路轻去处，点击直接嵌入时间轴：", color = AuraColors.TextSecondary, fontSize = 12.sp)
+            Text("基于当前位置挑选 ${spots.size} 个顺路轻去处，点击直接嵌入时间轴或高德导航：", color = AuraColors.TextSecondary, fontSize = 12.sp)
             spots.forEach { spot ->
                 Row(
                     modifier = Modifier
@@ -656,18 +770,46 @@ fun GapSuggestionSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(spot.title, color = AuraColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text(spot.detail.ifBlank { spot.subtitle }, color = AuraColors.TextSecondary, fontSize = 11.5.sp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(spot.title, color = AuraColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (spot.source == "amap") {
+                                Text("高德实时", color = AuraColors.Shopping, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        val metaLine = buildList {
+                            spot.walkMinutes?.let { add("步行 ${it} 分钟") }
+                            spot.distanceMeters?.let { add("${it}m") }
+                            spot.address?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        }.joinToString(" · ")
+                        Text(
+                            metaLine.ifBlank { spot.detail.ifBlank { spot.subtitle } },
+                            color = AuraColors.TextSecondary,
+                            fontSize = 11.5.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Spacer(Modifier.width(10.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(AuraColors.Explore.copy(alpha = 0.22f))
-                            .padding(horizontal = 11.dp, vertical = 5.dp)
-                    ) {
-                        Text("+ 插入", color = AuraColors.Explore, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.width(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(AuraColors.CardSolidTop)
+                                .border(0.75.dp, AuraColors.HairlineStrong, CircleShape)
+                                .clickable { onToast(AuraDeepLinks.openAmapNavigation(context, spot.title, spot.address.orEmpty())) }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                        ) {
+                            Text("导航", color = AuraColors.Travel, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(AuraColors.Explore.copy(alpha = 0.22f))
+                                .padding(horizontal = 11.dp, vertical = 5.dp)
+                        ) {
+                            Text("+ 插入", color = AuraColors.Explore, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -680,8 +822,10 @@ fun GapSuggestionSheet(
 fun AlertPlanBSheet(
     card: AuraCard,
     onDismiss: () -> Unit,
-    onApplyChoice: (String) -> Unit
+    onApplyChoice: (String) -> Unit,
+    onApplyOption: ((PlanBOption) -> Unit)? = null,
 ) {
+    val liveOptions = card.connectorToNext?.planBOptions.orEmpty()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = AuraColors.MiniSheetTop,
@@ -691,42 +835,75 @@ fun AlertPlanBSheet(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("行程变动", color = AuraColors.Alert, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
-            Text("${card.title} 监测到延误/突发异常", color = AuraColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text("原定后续安排将受影响，AI 已备好两套无痛化解方案：", color = AuraColors.TextSecondary, fontSize = 12.sp)
+            Text("行程变动 · 红色熔断", color = AuraColors.Alert, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
+            Text("${card.title} 监测到延误/天气/突发异常", color = AuraColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                card.connectorToNext?.label?.takeIf { it.isNotBlank() } ?: "原定后续安排将受影响，AI 已备好无痛化解方案：",
+                color = AuraColors.TextSecondary,
+                fontSize = 12.sp,
+            )
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(AuraColors.Alert.copy(alpha = 0.12f))
-                    .border(1.dp, AuraColors.Alert.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
-                    .clickable { onApplyChoice("shift_dinner"); onDismiss() }
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("方案 A：自动顺延晚宴至 19:30 并通知留座", color = AuraColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Text("推荐", color = AuraColors.Alert, fontSize = 10.5.sp, fontFamily = FontFamily.SansSerif)
+            if (liveOptions.isNotEmpty()) {
+                liveOptions.forEachIndexed { idx, opt ->
+                    val primary = idx == 0
+                    val accent = if (primary) AuraColors.Alert else AuraColors.Travel
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (primary) AuraColors.Alert.copy(alpha = 0.12f) else AuraColors.Tint)
+                            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                            .clickable {
+                                if (onApplyOption != null) onApplyOption(opt)
+                                else onApplyChoice(opt.payload.optString("choice").ifBlank { opt.kind })
+                                onDismiss()
+                            }
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(opt.title, color = AuraColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text(if (primary) "推荐" else "备选", color = accent, fontSize = 10.5.sp, fontFamily = FontFamily.SansSerif)
+                        }
+                        if (opt.subtitle.isNotBlank()) {
+                            Text(opt.subtitle, color = AuraColors.TextSecondary, fontSize = 11.5.sp)
+                        }
+                    }
                 }
-                Text("同步告知同行好友并联系餐厅保留包厢", color = AuraColors.TextSecondary, fontSize = 11.5.sp)
-            }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(AuraColors.Alert.copy(alpha = 0.12f))
+                        .border(1.dp, AuraColors.Alert.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                        .clickable { onApplyChoice("shift_dinner"); onDismiss() }
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("方案 A：自动顺延晚宴至 19:30 并通知留座", color = AuraColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("推荐", color = AuraColors.Alert, fontSize = 10.5.sp, fontFamily = FontFamily.SansSerif)
+                    }
+                    Text("同步告知同行好友并联系餐厅保留包厢", color = AuraColors.TextSecondary, fontSize = 11.5.sp)
+                }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(AuraColors.Tint)
-                    .border(1.dp, AuraColors.Travel.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
-                    .clickable { onApplyChoice("switch_hsr"); onDismiss() }
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("方案 B：保留原计划 · 改乘高铁 G14", color = AuraColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Text("准点 99%", color = AuraColors.Travel, fontSize = 10.5.sp, fontFamily = FontFamily.SansSerif)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(AuraColors.Tint)
+                        .border(1.dp, AuraColors.Travel.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                        .clickable { onApplyChoice("switch_hsr"); onDismiss() }
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("方案 B：保留原计划 · 改乘高铁 G14", color = AuraColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("准点 99%", color = AuraColors.Travel, fontSize = 10.5.sp, fontFamily = FontFamily.SansSerif)
+                    }
+                    Text("12:00 北京南发车，16:18 准点抵虹桥，按原时间赴宴", color = AuraColors.TextSecondary, fontSize = 11.5.sp)
                 }
-                Text("12:00 北京南发车，16:18 准点抵虹桥，按原时间赴宴", color = AuraColors.TextSecondary, fontSize = 11.5.sp)
             }
         }
     }

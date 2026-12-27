@@ -107,6 +107,8 @@ app = FastAPI(title='微光 + ScreenMind Agent API', version='0.2.0', lifespan=l
 def db():
     conn = sqlite3.connect(database_path(), timeout=15, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute('PRAGMA busy_timeout=5000')
+    conn.execute('PRAGMA synchronous=NORMAL')
     conn.execute('PRAGMA foreign_keys=ON')
     conn.execute('BEGIN IMMEDIATE')
     try:
@@ -252,6 +254,7 @@ def short_session_user(authorization: str | None = Header(default=None)):
 def read_db():
     with closing(sqlite3.connect(database_path(), timeout=15, check_same_thread=False)) as conn:
         conn.row_factory = sqlite3.Row
+        conn.execute('PRAGMA busy_timeout=5000')
         conn.execute('BEGIN')
         yield conn
 
@@ -274,8 +277,24 @@ def require_member(conn, group_id, user, owner=False):
 
 
 @app.get('/health')
-def health():
-    return {'status': 'ok', 'decision_provider': 'rule_demo', 'schema_version': 1, 'agent_api': '/v1/agent'}
+def health(request: Request):
+    hub = getattr(request.app.state, 'agent_hub', None)
+    ctx = getattr(request.app.state, 'home_context', None)
+    metrics = {}
+    if hub is not None and callable(getattr(hub, 'metrics', None)):
+        try:
+            metrics = hub.metrics() or {}
+        except Exception:
+            metrics = {}
+    return {
+        'status': 'ok',
+        'decision_provider': 'rule_demo',
+        'schema_version': 1,
+        'agent_api': '/v1/agent',
+        'studio_url': '/studio',
+        'amap_enabled': bool(ctx and ctx.enabled),
+        **({'hub_metrics': metrics} if metrics else {}),
+    }
 
 
 @app.post('/v1/auth/register', status_code=201)
