@@ -199,7 +199,7 @@ fun WeiguangRoot(model: AppViewModel) {
         val target = model.undoDismissTarget ?: return@LaunchedEffect
         val (cardId, label) = target
         val result = snackbar.showSnackbar(
-            message = "已雾化移除「${label.take(18)}」· 已学习防误判",
+            message = "已移除「${label.take(18)}」，以后会减少类似提醒",
             actionLabel = "撤销",
             duration = SnackbarDuration.Short,
         )
@@ -665,7 +665,7 @@ private fun DecisionCard(model: AppViewModel, item: LocalDecision, events: List<
             style = MaterialTheme.typography.titleLarge,
         )
         Text(
-            if (supported) ReadableText.text(data.optString("summary")) else "请与云端确认协议版本后重试。",
+            if (supported) ReadableText.text(data.optString("summary")) else "请更新应用后重试。",
             style = MaterialTheme.typography.bodyMedium,
         )
         TextButton(
@@ -952,16 +952,16 @@ private fun EditorSheet(model: AppViewModel, editor: ClueEditor) {
                     ) {
                         Icon(
                             Icons.Outlined.VerifiedUser,
-                            contentDescription = "端侧隐私护盾",
+                            contentDescription = "隐私保护",
                             tint = cn.weiguang.app.ui.home.AuraColors.Shopping,
                             modifier = Modifier.size(17.dp),
                         )
                         Text(
                             text = if (draft.piiMaskedCount > 0) {
                                 val detail = if (draft.piiSummary.isNotBlank()) "（${draft.piiSummary}）" else ""
-                                "端侧护盾已本地拦截脱敏 ${draft.piiMaskedCount} 条敏感信息$detail · 0 张原图上传"
+                                "隐私保护已自动隐藏 ${draft.piiMaskedCount} 处敏感信息$detail · 原图仅留在手机"
                             } else {
-                                "端侧护盾已本地扫描 · 未检出手机号/身份证/验证码等敏感信息 · 原图留在手机"
+                                "已在本机完成隐私检查 · 未发现敏感信息 · 原图仅留在手机"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = cn.weiguang.app.ui.home.AuraColors.Shopping,

@@ -190,7 +190,7 @@ fun AuraDetailModalSheet(
                     ) {
                         Text("请核对这条线索", color = AuraColors.Explore, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            text = "原文：「${clueDisplayText(card.originalText.ifBlank { "走，明天飞巴黎喝咖啡！" })}」。若属于朋友间调侃，可直接雾化移除，云端将同步学习该群的闲聊语气。",
+                            text = "原文：「${clueDisplayText(card.originalText.ifBlank { "走，明天飞巴黎喝咖啡！" })}」。若属于朋友间调侃，可直接移除，小助手会记住这种闲聊语气，下次不再打扰。",
                             color = AuraColors.TextSecondary,
                             fontSize = 12.sp,
                             lineHeight = 19.sp
@@ -265,7 +265,7 @@ fun AuraDetailModalSheet(
                                 )
                             }
 
-                            Text("AI 精选 ${plans.size} 套方案（点击切换轨迹）", color = AuraColors.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                            Text("为你精选 ${plans.size} 套方案（点击切换路线）", color = AuraColors.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                             Row(
                                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -434,7 +434,7 @@ fun AuraDetailModalSheet(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("AI 购物清单（勾选同步首屏进度环）", color = AuraColors.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                    Text("购物清单（勾选同步首页进度）", color = AuraColors.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                                     Text("$doneCount/${checklist.size}", color = AuraColors.Shopping, fontSize = 11.sp, fontFamily = FontFamily.SansSerif)
                                 }
                                 checklist.forEachIndexed { idx, item ->
@@ -598,7 +598,7 @@ fun AuraDetailModalSheet(
                                                 } else if (card.sourceEventId != null && onOpenSourceClue != null) {
                                                     onDismiss(); onOpenSourceClue(card.sourceEventId)
                                                 } else {
-                                                    onToast("已准备会议室与 AI 纪要模板")
+                                                    onToast("已准备好会议室与纪要模板")
                                                 }
                                             }
                                             .padding(vertical = 10.dp),
@@ -608,7 +608,7 @@ fun AuraDetailModalSheet(
                                             when {
                                                 card.sourceWorkId != null -> "进入云端事项"
                                                 card.sourceEventId != null -> "核对原始线索"
-                                                else -> "一键入会 · AI 纪要"
+                                                else -> "一键入会 · 会议纪要"
                                             },
                                             color = AuraColors.TextPrimary,
                                             fontSize = 12.sp,
@@ -642,7 +642,7 @@ fun AuraDetailModalSheet(
                 // Direct link back to real source clue or Cloud Agent if attached
                 if (card.sourceEventId != null && onOpenSourceClue != null && card.category != AuraCategory.OFFICE) {
                     TextButton(onClick = { onDismiss(); onOpenSourceClue(card.sourceEventId) }) {
-                        Text("查看并纠错原始 OCR/线索记录", color = palette.accent, fontSize = 12.sp)
+                        Text("查看并核对原始线索", color = palette.accent, fontSize = 12.sp)
                     }
                 }
             }
@@ -835,10 +835,10 @@ fun AlertPlanBSheet(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("行程变动 · 红色熔断", color = AuraColors.Alert, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
+            Text("行程变动提醒", color = AuraColors.Alert, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
             Text("${card.title} 监测到延误/天气/突发异常", color = AuraColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                card.connectorToNext?.label?.takeIf { it.isNotBlank() } ?: "原定后续安排将受影响，AI 已备好无痛化解方案：",
+                card.connectorToNext?.label?.takeIf { it.isNotBlank() } ?: "原定后续安排可能会受影响，已为你备好替代方案：",
                 color = AuraColors.TextSecondary,
                 fontSize = 12.sp,
             )
@@ -941,13 +941,25 @@ fun AuraDirectorSheet(
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
-                    Text("场景演示", color = AuraColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("SDUI ${state.protocolVersion} · ${if (state.fromServer) "云端实时驱动" else "本机规则引擎"}", color = AuraColors.TextSecondary, fontSize = 11.sp)
+                    Text("示例场景", color = AuraColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (state.fromServer) "已连接云端 · 实时同步" else "本地体验模式", color = AuraColors.TextSecondary, fontSize = 11.sp)
                 }
                 IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "关闭", tint = AuraColors.TextSecondary) }
             }
 
-            // Route badges
+            // Friendly status strip
+            val modeDisplay = when (state.dayMode) {
+                DayMode.ACTIVE_TIMELINE -> "今日日程"
+                DayMode.EMPTY_EXPLORE -> "出去逛逛"
+                DayMode.REST_MODE -> "轻松放空"
+            }
+            val connectorDisplay = when (state.topConnectorState()) {
+                "ALERT_PULSE" -> "行程变动提醒"
+                "CONFLICT_DASHED" -> "时间衔接提醒"
+                "GAP_SUGGESTION" -> "空闲推荐"
+                "NORMAL_SOLID" -> "衔接顺畅"
+                else -> "待安排"
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -958,10 +970,10 @@ fun AuraDirectorSheet(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("ROUTE:", color = AuraColors.TextMuted, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
-                Text(state.dayMode.name, color = AuraColors.Travel, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
-                Text("→", color = AuraColors.TextMuted, fontSize = 10.sp)
-                Text(state.topConnectorState(), color = AuraColors.Dining, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
+                Text("当前状态：", color = AuraColors.TextMuted, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
+                Text(modeDisplay, color = AuraColors.Travel, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
+                Text("·", color = AuraColors.TextMuted, fontSize = 10.sp)
+                Text(connectorDisplay, color = AuraColors.Dining, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
             }
 
             // Switch Tabs
@@ -974,7 +986,7 @@ fun AuraDirectorSheet(
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf(0 to "体验控制台", 1 to "SDUI 实时协议").forEach { (idx, label) ->
+                listOf(0 to "场景切换", 1 to "数据结构").forEach { (idx, label) ->
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -991,18 +1003,18 @@ fun AuraDirectorSheet(
 
             if (tab == 0) {
                 // Data Source Switch
-                Text("0. 首页数据源模式", color = AuraColors.TextSecondary, fontSize = 10.5.sp, fontFamily = FontFamily.SansSerif)
+                Text("0. 日程来源", color = AuraColors.TextSecondary, fontSize = 10.5.sp, fontFamily = FontFamily.SansSerif)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DirectorChip(
-                        title = "真实线索联动",
-                        subtitle = "${state.realEventCount} 条数据",
+                        title = "我的真实日程",
+                        subtitle = "${state.realEventCount} 条记录",
                         selected = !state.showcaseMode,
                         accent = AuraColors.Shopping,
                         modifier = Modifier.weight(1f)
                     ) { onSimulate("exit_showcase"); onDismiss() }
                     DirectorChip(
-                        title = "全场景流光示例",
-                        subtitle = "京沪全生命周期",
+                        title = "示例日程体验",
+                        subtitle = "京沪行程示例",
                         selected = state.showcaseMode,
                         accent = AuraColors.Travel,
                         modifier = Modifier.weight(1f)
@@ -1010,15 +1022,15 @@ fun AuraDirectorSheet(
                 }
 
                 // Macro Day Mode
-                Text("1. 宏观日程模式调度 (dayMode)", color = AuraColors.TextSecondary, fontSize = 10.5.sp, fontFamily = FontFamily.SansSerif)
+                Text("1. 切换今日视图", color = AuraColors.TextSecondary, fontSize = 10.5.sp, fontFamily = FontFamily.SansSerif)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DirectorChip("今日日程", "TIMELINE", state.dayMode == DayMode.ACTIVE_TIMELINE, AuraColors.Travel, Modifier.weight(1f)) {
+                    DirectorChip("今日日程", "时间轴", state.dayMode == DayMode.ACTIVE_TIMELINE, AuraColors.Travel, Modifier.weight(1f)) {
                         onSetDayMode("ACTIVE_TIMELINE"); onDismiss()
                     }
-                    DirectorChip("出去逛逛", "EXPLORE", state.dayMode == DayMode.EMPTY_EXPLORE, AuraColors.Explore, Modifier.weight(1f)) {
+                    DirectorChip("出去逛逛", "附近灵感", state.dayMode == DayMode.EMPTY_EXPLORE, AuraColors.Explore, Modifier.weight(1f)) {
                         onSetDayMode("EMPTY_EXPLORE"); onDismiss()
                     }
-                    DirectorChip("放空态", "REST", state.dayMode == DayMode.REST_MODE, AuraColors.Rest, Modifier.weight(1f)) {
+                    DirectorChip("放空态", "免打扰", state.dayMode == DayMode.REST_MODE, AuraColors.Rest, Modifier.weight(1f)) {
                         onSetDayMode("REST_MODE"); onDismiss()
                     }
                 }
@@ -1034,7 +1046,7 @@ fun AuraDirectorSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("环境天气（驱动逛逛路线）", color = AuraColors.TextSecondary, fontSize = 11.5.sp)
+                    Text("天气状态（影响逛逛推荐）", color = AuraColors.TextSecondary, fontSize = 11.5.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("sunny" to "☀ 晴朗", "rainy" to "🌧 细雨").forEach { (mode, label) ->
                             val active = state.weatherContext.mode == mode
@@ -1052,23 +1064,23 @@ fun AuraDirectorSheet(
                 }
 
                 // Lifecycle Simulations
-                Text("2. 生命周期变形 & 后台静默感知", color = AuraColors.TextSecondary, fontSize = 10.5.sp, fontFamily = FontFamily.SansSerif)
-                DirectorActionRow("模拟收到出票短信（零手动核销）", "捕获航旅纵横短信，静默变形为 MU5102 3D登机牌", AuraColors.Travel) {
+                Text("2. 场景体验", color = AuraColors.TextSecondary, fontSize = 10.5.sp, fontFamily = FontFamily.SansSerif)
+                DirectorActionRow("模拟收到出票短信", "识别出票短信后自动生成 MU5102 电子登机牌", AuraColors.Travel) {
                     onSimulate("sms_ticket"); onDismiss()
                 }
-                DirectorActionRow("模拟突发延误 / 暴雨预警", "时间轴切换红色脉冲熔断线，提供 AI B 计划", AuraColors.Alert) {
+                DirectorActionRow("模拟航班延误 / 天气提醒", "触发行程变动提醒，自动提供备选方案", AuraColors.Alert) {
                     onSimulate("emergency_alert"); onDismiss()
                 }
-                DirectorActionRow("模拟群聊玩笑误判（左滑雾化）", "捕获「明天飞巴黎喝咖啡」→ 左滑雾化并记录负反馈", AuraColors.Explore) {
+                DirectorActionRow("模拟群聊闲聊提醒（左滑忽略）", "识别「明天飞巴黎喝咖啡」→ 左滑忽略并记住你的偏好", AuraColors.Explore) {
                     onSimulate("joke_misjudgment"); onDismiss()
                 }
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { onSimulate("reset_flight_proposal"); onDismiss() }, modifier = Modifier.weight(1f)) {
-                        Text("重置航班提案态", fontSize = 11.5.sp, color = AuraColors.TextPrimary)
+                        Text("重置航班为待确认", fontSize = 11.5.sp, color = AuraColors.TextPrimary)
                     }
                     OutlinedButton(onClick = { onSimulate("reset_showcase"); onDismiss() }, modifier = Modifier.weight(1f)) {
-                        Text("重置演示状态 ↻", fontSize = 11.5.sp, color = AuraColors.TextPrimary)
+                        Text("重置示例状态 ↻", fontSize = 11.5.sp, color = AuraColors.TextPrimary)
                     }
                 }
             } else {

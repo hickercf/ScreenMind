@@ -154,7 +154,7 @@ internal fun LazyListScope.homeAgendaItems(
                     )
                 } else if (alertWords.containsMatchIn(card.originalText)) {
                     TextButton(onClick = { onOpenAlertSheet(card.id) }) {
-                        Text("线索提示行程有变动 · 查看 B 计划", color = AuraColors.Alert)
+                        Text("线索提示行程有变动 · 查看备选方案", color = AuraColors.Alert)
                     }
                 }
                 val start = item.end ?: item.start(now.zone)

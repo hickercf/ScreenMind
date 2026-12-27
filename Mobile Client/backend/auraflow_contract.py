@@ -327,7 +327,7 @@ def timeline(doc, day, state, now=None):
 
     pill = {
         "serviceState": "ALERT_ACTIVE" if has_active_alert else "AGENT_THINKING" if running_tasks else "IDLE_LISTENING",
-        "statusText": "监测到行程预警 · B 计划就绪" if has_active_alert else "云端 SuperAgent 推理中" if running_tasks else "灵枢静默感知中",
+        "statusText": "行程有变动 · 备选方案已就绪" if has_active_alert else "小助手正在整理行程" if running_tasks else "樱灵小助手守护中",
         "accentToken": "ALERT_CRIMSON" if has_active_alert else "TRAVEL_CYAN",
         "linkedEventId": None,
     }

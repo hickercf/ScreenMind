@@ -169,7 +169,7 @@ fun ColumnScope.AgentScreen(model: AppViewModel, events: List<LocalEvent>, onSug
                 }
             }
             if (draft.type == "travel") {
-                Note("差旅出行专员：支持多日跨城往返、跨零点车次/航班、酒店与餐饮备选、高德天气预警 Plan-B 与行前清单。")
+                Note("出行规划助手：支持多日跨城往返、跨零点车次/航班、酒店与餐饮备选、天气变动替代方案与行前清单。")
             }
             WorkspaceButton(
                 onClick = { focus.clearFocus(); model.createAgentWork() },
@@ -701,7 +701,7 @@ private fun TravelWorkStateCard(trip: JSONObject, onToast: (String) -> Unit) {
     // Disruptions & Plan-B
     val disruptions = trip.itemObjects("disruptions")
     if (disruptions.isNotEmpty()) {
-        Text("突发预警与 Plan-B", style = MaterialTheme.typography.titleSmall, color = AuraColors.Alert)
+        Text("行程变动与备选方案", style = MaterialTheme.typography.titleSmall, color = AuraColors.Alert)
         disruptions.forEach { d ->
             Surface(
                 shape = MaterialTheme.shapes.small,

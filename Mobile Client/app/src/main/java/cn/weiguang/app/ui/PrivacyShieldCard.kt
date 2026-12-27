@@ -93,8 +93,8 @@ internal fun PrivacyShieldCard(
                 }
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("端侧隐私护盾", style = MaterialTheme.typography.titleLarge)
-                Note("端侧脱敏后再入库 · 原图永不离开手机")
+                Text("隐私保护", style = MaterialTheme.typography.titleLarge)
+                Note("敏感信息仅在本机自动隐藏 · 原图永不上传")
             }
             Surface(
                 shape = CircleShape,
@@ -127,12 +127,12 @@ internal fun PrivacyShieldCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = "已本地拦截脱敏 ${privacyStats.totalMasked} 条敏感信息 · 0 张原图上传",
+                text = "已自动隐藏 ${privacyStats.totalMasked} 处敏感信息 · 0 原图上传",
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.onSurface,
                 fontWeight = FontWeight.SemiBold,
             )
-            Note("累计本机处理 ${privacyStats.screensProcessed} 屏 OCR，自动放行车次、日期、价格与人数")
+            Note("已守护 ${privacyStats.screensProcessed} 次识屏记录，正常保留车次、时间与费用")
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -227,7 +227,7 @@ internal fun PrivacyShieldCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Outlined.Psychology, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
-                Text("防误判自适应学习", style = MaterialTheme.typography.titleMedium)
+                Text("偏好记忆", style = MaterialTheme.typography.titleMedium)
             }
             if (session?.endpoint != "offline") {
                 IconButton(
@@ -235,14 +235,14 @@ internal fun PrivacyShieldCard(
                     enabled = !model.busy,
                     modifier = Modifier.size(32.dp),
                 ) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = "刷新学习统计", modifier = Modifier.size(17.dp))
+                    Icon(Icons.Outlined.Refresh, contentDescription = "刷新偏好记录", modifier = Modifier.size(17.dp))
                 }
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LearningStatPill("已纠正误判", "${learning.totalDismissed} 次", colors.primary, Modifier.weight(1f))
-            LearningStatPill("抑制模式", "${learning.suppressedPatternsCount} 条", AuraColors.Explore, Modifier.weight(1f))
-            LearningStatPill("精准度增益", "+${learning.precisionGainPct}%", if (isLight) shieldMint else shieldMintBright, Modifier.weight(1f))
+            LearningStatPill("已忽略提醒", "${learning.totalDismissed} 次", colors.primary, Modifier.weight(1f))
+            LearningStatPill("已记住偏好", "${learning.suppressedPatternsCount} 条", AuraColors.Explore, Modifier.weight(1f))
+            LearningStatPill("推荐更贴心", "+${learning.precisionGainPct}%", if (isLight) shieldMint else shieldMintBright, Modifier.weight(1f))
         }
         if (learning.rules.isNotEmpty()) {
             FlowRow(
@@ -267,7 +267,7 @@ internal fun PrivacyShieldCard(
                 }
             }
         } else {
-            Note("在首页对疑似玩笑/闲聊卡片向左滑动雾化后，系统会自动记录并收敛该类噪音权重。")
+            Note("在首页向左滑动不想加入日程的卡片，小助手会自动记住你的偏好，越用越懂你。")
         }
         if (learning.totalDismissed > 0 || learning.suppressedPatternsCount > 0) {
             TextButton(
@@ -275,7 +275,7 @@ internal fun PrivacyShieldCard(
                 enabled = !model.busy,
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
             ) {
-                Text("重置自适应学习权重", color = colors.onSurfaceVariant)
+                Text("重置偏好记忆", color = colors.onSurfaceVariant)
             }
         }
     }

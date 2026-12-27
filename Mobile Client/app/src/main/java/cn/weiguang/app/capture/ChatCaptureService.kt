@@ -166,7 +166,7 @@ class ChatCaptureService : AccessibilityService() {
                 val saved = ChronoCapture.save(applicationContext, payload, target.account, target.workId,
                     automatic = true, expectedCaptureToken = target.token)
                 status = if (saved == null) status.copy(duplicates = status.duplicates + 1) else status.copy(saved = status.saved + 1)
-                publish(if (saved == null) "没有新增消息 · 已去重" else "已存到本机「线索」，请核对后上传")
+                publish(if (saved == null) "没有新增消息 · 已过滤重复" else "已存到本机「线索」，请核对后上传")
             } catch (_: TimeoutCancellationException) { if (current(target, epoch)) publish("截屏超时，请检查系统聊天采集权限") }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { if (current(target, epoch)) publish("本次未采集成功，可检查页面、权限或同步状态") }

@@ -1,5 +1,6 @@
 package cn.weiguang.app.ui
 
+import cn.weiguang.app.data.friendlyPrivacyTokens
 import org.json.JSONObject
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -24,7 +25,7 @@ internal object ReadableText {
     private val embeddedProgress = Regex("""(?<= · )(pending|completed)(?= · |\s*$)""")
     private val legacyField = Regex("""(\S+) · (pending|completed) · (?:无先后约束|须早于：(.+))""")
 
-    fun clue(value: String): String = text(value, UnreadableClue)
+    fun clue(value: String): String = friendlyPrivacyTokens(text(value, UnreadableClue))
 
     fun text(value: String, fallback: String = "暂无可显示的内容。"): String =
         editable(value).ifBlank { fallback }

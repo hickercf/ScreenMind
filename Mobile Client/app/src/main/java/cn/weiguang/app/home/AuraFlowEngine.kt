@@ -149,7 +149,7 @@ object AuraFlowEngine {
         )
     } else {
         listOf(
-            TravelPlan("mu5102", "东航 MU5102", "flight", "直飞 2h15m", 980, 96, "14:30", "16:45", "首都 T2", "虹桥 T2", "14A 靠窗", "B24", "降落虹桥距市区最近，AI 匹配靠窗静谧位"),
+            TravelPlan("mu5102", "东航 MU5102", "flight", "直飞 2h15m", 980, 96, "14:30", "16:45", "首都 T2", "虹桥 T2", "14A 靠窗", "B24", "降落虹桥距市区最近，已优先筛选靠窗座位"),
             TravelPlan("g14", "复兴号 G14", "rail", "高铁 4h18m", 662, 99, "12:00", "16:18", "北京南站", "上海虹桥", "05车 08F", "14A", "准点率 99%，全程不断网适合途中处理邮件"),
             TravelPlan("ca1519", "国航 CA1519", "flight", "宽体 2h20m", 1120, 93, "14:00", "16:20", "首都 T3", "虹桥 T2", "32A 靠窗", "C11", "空客 A350 宽体客机，落地时间更从容")
         )
@@ -215,7 +215,7 @@ object AuraFlowEngine {
             connectorToNext = ConnectorInfo(ConnectorState.GAP_SUGGESTION, "空档 3.5h · 附近补白 ✦", gapHours = "3.5h", gapSpots = defaultGapSpots()),
             entities = listOf("10:30 速会", "30分钟", "已同步会议纪要模板"),
             notes = listOf(
-                NoteItem("核对 SDUI 原子组件 JSON 规范", true),
+                NoteItem("核对活动流程与时间安排", true),
                 NoteItem("同步上海客户演示环境地址", false)
             ),
             detailBlocks = listOf("SUMMARY_CARD", "MEETING_CHECKLIST")
@@ -361,7 +361,7 @@ object AuraFlowEngine {
                     c = c.copy(
                         connectorToNext = ConnectorInfo(
                             ConnectorState.ALERT_PULSE,
-                            "MU5102 预计延误 75m · 点击查看 B 计划"
+                            "MU5102 预计延误 75 分钟 · 点击查看备选方案"
                         )
                     )
                 }
@@ -503,8 +503,8 @@ object AuraFlowEngine {
                         }
                         return ConnectorInfo(
                             connectorState = ConnectorState.ALERT_PULSE,
-                            label = first.optString("summary").ifBlank { "行程变动预警 · 点击查看 B 计划" },
-                            actionLabel = "B 计划",
+                            label = first.optString("summary").ifBlank { "行程有变动 · 点击查看备选方案" },
+                            actionLabel = "备选方案",
                             planBOptions = options,
                         )
                     }
@@ -772,10 +772,10 @@ object AuraFlowEngine {
                     confidence = 0.42f,
                     time = "明日 09:00",
                     title = "北京 → 巴黎 · 喝咖啡（疑似玩笑）",
-                    subtitle = "← 左滑雾化移除 · 纠正 AI 闲聊语境",
+                    subtitle = "← 左滑可忽略 · 帮助小助手记住你的偏好",
                     badge = "待拍板",
-                    connectorToNext = ConnectorInfo(ConnectorState.NORMAL_SOLID, "待确认跨国意图"),
-                    entities = listOf("群聊捕获", "置信度 42%", "支持左滑雾化"),
+                    connectorToNext = ConnectorInfo(ConnectorState.NORMAL_SOLID, "待确认行程意图"),
+                    entities = listOf("群聊消息", "待核对", "可左滑忽略"),
                     originalText = "走，明天飞巴黎喝咖啡！",
                     detailBlocks = listOf("SUMMARY_CARD")
                 )
@@ -819,7 +819,7 @@ object AuraFlowEngine {
                 )
             } else if (mutation.appliedPlanB == "shift_dinner") {
                 if (c.id == "evt_travel_outbound") {
-                    c = c.copy(connectorToNext = ConnectorInfo(ConnectorState.NORMAL_SOLID, "B 计划已生效 · 晚宴延至 19:30"))
+                    c = c.copy(connectorToNext = ConnectorInfo(ConnectorState.NORMAL_SOLID, "备选方案已生效 · 晚宴延至 19:30"))
                 } else if (c.id == "evt_dining_bund") {
                     c = c.copy(time = "19:30", subtitle = "已自动顺延 · 包厢已留座至 19:45")
                 }
@@ -838,7 +838,7 @@ object AuraFlowEngine {
                     val gap = nextMin - sortMin
                     c = c.copy(
                         connectorToNext = when {
-                            hasAlert -> ConnectorInfo(ConnectorState.ALERT_PULSE, "${c.title.take(12)} 监测到异常变动 · 点击查看 B 计划")
+                            hasAlert -> ConnectorInfo(ConnectorState.ALERT_PULSE, "${c.title.take(12)} 行程有变动 · 点击查看备选方案")
                             sortMin >= 0 && nextMin >= 0 && gap < 50 -> ConnectorInfo(ConnectorState.CONFLICT_DASHED, "间隔仅 ${gap.coerceAtLeast(5)}m · 衔接紧张", actionLabel = "一键顺延 30m")
                             sortMin >= 0 && nextMin >= 0 && gap > 180 -> {
                                 val hrs = String.format(Locale.US, "%.1fh", gap / 60.0)

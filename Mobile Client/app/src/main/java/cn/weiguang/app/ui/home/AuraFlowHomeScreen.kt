@@ -200,24 +200,24 @@ fun AuraFlowHomeScreen(
     val pillSensing = model.homePillActive || model.busy || hasRunningAgent
     val pillSensingText = when {
         model.homePillActive -> model.homePillText
-        hasRunningAgent -> "SuperAgent 正在整理线索并校验冲突…"
-        model.busy -> "正在同步线索与 AuraFlow 日程"
+        hasRunningAgent -> "小助手正在整理线索并检查时间冲突…"
+        model.busy -> "正在同步线索与今日日程"
         else -> ""
     }
     val mascotTitle = when (resolvedMascotState) {
         MascotState.ALERTING -> "行程变动预警"
         MascotState.THINKING -> "正在更新"
-        MascotState.LISTENING -> "端侧记录中"
-        MascotState.SLEEPING -> if (sdui.showcaseMode) "全场景示例"
+        MascotState.LISTENING -> "正在记录聊天"
+        MascotState.SLEEPING -> if (sdui.showcaseMode) "示例日程"
             else if (agenda.today.isEmpty()) "今日静静守候"
             else "今日行程"
     }
     val mascotDetail = when (resolvedMascotState) {
-        MascotState.ALERTING -> alertCard?.connectorToNext?.label ?: "监测到行程异常，点此查看 B 计划"
+        MascotState.ALERTING -> alertCard?.connectorToNext?.label ?: "监测到行程有变动，点此查看备选方案"
         MascotState.THINKING -> pillSensingText
-        MascotState.LISTENING -> "已连接本机 OCR · ${captureGrant?.title.orEmpty()}（敏感信息本地脱敏）"
+        MascotState.LISTENING -> "正在本机记录聊天 · ${captureGrant?.title.orEmpty()}（敏感信息自动隐藏）"
         MascotState.SLEEPING -> when {
-            sdui.showcaseMode -> "点击卡片查看 3D 凭证，或点击「示例日程」切换场景"
+            sdui.showcaseMode -> "点击卡片查看电子凭证，或点击「示例日程」切换场景"
             agenda.today.isEmpty() -> "添加日程，或导入聊天截图，小助手会自动为你排程。"
             else -> "下一项：${agenda.today.first().card.time} ${agenda.today.first().card.title}"
         }
@@ -745,7 +745,7 @@ private fun LazyListScope.activeTimelineItems(
     item(key = "showcase-timeline-header", contentType = "section-header") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("今日日程", color = AuraColors.TextSecondary, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
-            Text("点击卡片展开 · 虚框左滑雾化", color = AuraColors.TextMuted, fontSize = 10.sp)
+            Text("点击卡片查看详情 · 左滑可忽略待确认项", color = AuraColors.TextMuted, fontSize = 10.sp)
         }
     }
 
@@ -1124,7 +1124,7 @@ internal fun TimelineConnectorRow(
                             .background(AuraColors.Alert)
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
-                        Text("B 计划", color = AuraColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Text("备选方案", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -1264,7 +1264,7 @@ private fun EmptyExploreView(
         }
 
         Text(
-            "点击上方天气胶囊对比晴天户外 / 雨天室内路线，或点此载入全场景示例",
+            "点击上方天气胶囊切换晴天户外 / 雨天室内路线，或点此查看示例日程",
             color = AuraColors.TextMuted,
             fontSize = 11.sp,
             textAlign = TextAlign.Center,
@@ -1323,7 +1323,7 @@ private fun RestModeView(
         Text("$dateTitle · 休息", color = AuraColors.TextSecondary, fontSize = 10.sp, fontFamily = FontFamily.SansSerif)
         Text("今日宜放空", color = AuraColors.TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Medium)
         Text(
-            "灵枢已静默守候中，非紧急消息将自动归档，不打扰你的独处时光。",
+            "小助手正静静守候，非紧急消息会自动收好，不打扰你的独处时光。",
             color = AuraColors.TextSecondary,
             fontSize = 12.sp,
             textAlign = TextAlign.Center,

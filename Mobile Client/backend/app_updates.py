@@ -234,7 +234,7 @@ def download_page():
     if unavailable:
         body += '<p class="card notice-warn">' + '、'.join(unavailable) + '暂时无法下载，请稍后再试。</p>'
     if not body:
-        body = '<p class="card notice-empty">安装包准备好后会显示在这里。可先打开上方「端云答辩总控台」体验交互式全链路演示。</p>'
+        body = '<p class="card notice-empty">安装包准备好后会显示在这里。可先打开上方「行程全景」体验完整互动演示。</p>'
     return HTMLResponse(
         _DOWNLOAD_HEADER + body + _DOWNLOAD_FOOTER,
         status_code=503 if unavailable and not blocks else 200,
@@ -250,7 +250,7 @@ _DOWNLOAD_HEADER = '''<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ScreenMind · AuraFlow 樱花粉客户端下载</title>
+  <title>ScreenMind · 微光樱花粉客户端下载</title>
   <link rel="icon" type="image/png" href="/plan-assets/screenmind.png">
   <style>
     :root {
@@ -619,11 +619,11 @@ _DOWNLOAD_HEADER = '''<!doctype html>
   <svg class="petal p4" width="28" height="28" viewBox="0 0 38 38"><path d="M19 4C24 9 30 17 24 28C21 32 17 32 14 28C8 17 14 9 19 4Z" fill="#FFD3E6"/></svg>
 </div>
 <nav class="topbar" aria-label="快捷导航">
-  <a class="brand-link" href="/download"><img src="/plan-assets/screenmind.png" width="32" height="32" alt=""><span>ScreenMind · AuraFlow</span></a>
+  <a class="brand-link" href="/download"><img src="/plan-assets/screenmind.png" width="32" height="32" alt=""><span>ScreenMind · 微光</span></a>
   <div class="nav-links">
-    <a class="nav-pill primary" href="/studio">端云答辩总控台</a>
+    <a class="nav-pill primary" href="/studio">行程全景</a>
     <a class="nav-pill" href="/plans">方案看板</a>
-    <a class="nav-pill" href="/workbench/">Agent 工作台</a>
+    <a class="nav-pill" href="/workbench/">智能助手</a>
   </div>
 </nav>
 <main>
@@ -662,31 +662,31 @@ _DOWNLOAD_HEADER = '''<!doctype html>
           </svg>
         </div>
         <div>
-          <span class="eyebrow">''' + _MINI_BLOSSOM_SVG + '''AURAFLOW SAKURA RELEASE</span>
+          <span class="eyebrow">''' + _MINI_BLOSSOM_SVG + '''微光 · 樱花季版本</span>
           <h1>下载 ScreenMind</h1>
-          <p class="hero-sub">端侧脱敏感知与多模态云端 SuperAgent 协同引擎 · 让聊天截图自动演化为可验证的樱花灵流时间轴。</p>
+          <p class="hero-sub">本机隐私守护与智能行程规划 · 让聊天截图自动整理成贴心可爱的樱花日程。</p>
         </div>
       </div>
       <div class="trust-row">
         <span class="trust-chip t-sakura">0 原始截图上传</span>
-        <span class="trust-chip t-mint">端侧 PII 自动拦截脱敏</span>
-        <span class="trust-chip t-sky">高德 MCP 实时天气与 POI</span>
-        <span class="trust-chip t-lavender">SHA-256 不可变校验</span>
+        <span class="trust-chip t-mint">本机自动隐藏敏感信息</span>
+        <span class="trust-chip t-sky">实时天气与周边推荐</span>
+        <span class="trust-chip t-lavender">安装包完整校验</span>
       </div>
     </div>
     <div class="hero-actions">
-      <a class="hero-cta glow" href="/studio">打开端云总控台 →</a>
+      <a class="hero-cta glow" href="/studio">体验行程全景 →</a>
       <a class="hero-cta" href="/plans">查看方案看板</a>
     </div>
   </section>
 '''
 
 _DOWNLOAD_FOOTER = '''  <section class="steps" aria-label="安装与隐私说明">
-    <div class="step"><strong><span class="step-badge s1">1</span>核验 SHA-256 下载</strong><p>安装包均使用不可变哈希分发，支持浏览器直接下载与断点续传。</p></div>
-    <div class="step"><strong><span class="step-badge s2">2</span>端侧离线 OCR 脱敏</strong><p>截图仅在本机识别并自动拦截手机号、身份证与验证码，从不上传原图。</p></div>
-    <div class="step"><strong><span class="step-badge s3">3</span>端云实时联动</strong><p>登录后自动与 /studio 总控台及 /plans 方案看板保持实时状态同步。</p></div>
+    <div class="step"><strong><span class="step-badge s1">1</span>校验安装包并下载</strong><p>提供完整校验码，支持浏览器直接下载与断点续传。</p></div>
+    <div class="step"><strong><span class="step-badge s2">2</span>本机识别并隐藏隐私</strong><p>截图仅在本机识别文字并自动隐藏手机号、身份证与验证码，从不上传原图。</p></div>
+    <div class="step"><strong><span class="step-badge s3">3</span>手机与网页实时同步</strong><p>登录后自动与行程全景及方案看板保持同步，随时查看最新安排。</p></div>
   </section>
-  <footer>''' + _MINI_BLOSSOM_SVG + ''' 安装时请按手机的系统提示确认 · ScreenMind AuraFlow Sakura</footer>
+  <footer>''' + _MINI_BLOSSOM_SVG + ''' 安装时请按手机的系统提示确认 · ScreenMind 微光</footer>
 </main>
 </body>
 </html>'''

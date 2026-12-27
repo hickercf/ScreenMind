@@ -777,7 +777,7 @@ class AppViewModel(application: Application, private val savedState: SavedStateH
         dispatchHomeAction(
             JSONObject().put("action", "adopt_explore"),
             { it.copy(adoptedEvents = adoptedCards, dayModeOverride = "ACTIVE_TIMELINE") },
-            toast = "已采纳「${preset.title}」并生成今日流光日程"
+            toast = "已采纳「${preset.title}」并加入今日日程"
         )
     }
 
@@ -800,7 +800,7 @@ class AppViewModel(application: Application, private val savedState: SavedStateH
         dispatchHomeAction(
             JSONObject().put("action", "dismiss_reminder").put("card_id", cardId),
             { it.copy(dismissedReminders = it.dismissedReminders + cardId) },
-            toast = "已收起行前提醒微囊"
+            toast = "已收起行前提醒"
         )
     }
 
@@ -867,7 +867,7 @@ class AppViewModel(application: Application, private val savedState: SavedStateH
         homeExecuteLiveAction(
             actionId = option.actionId.ifBlank { "APPLY_PLAN_B" },
             payload = payload,
-            toast = "已启用 B 计划：${option.title}",
+            toast = "已切换备选方案：${option.title}",
             localFallback = { it.copy(simulatedAlertCardId = null, appliedPlanB = choice) },
         )
     }
@@ -1026,60 +1026,60 @@ class AppViewModel(application: Application, private val savedState: SavedStateH
         val current = session.value?.takeUnless { it.endpoint == "offline" }
         if (current == null) {
             learningStats = LearningStats()
-            message = "已重置本机负反馈学习记录"
+            message = "已重置偏好记忆"
             return
         }
         action {
             val json = repository.resetHomeLearningStats(current.accountKey)
             if (session.value?.accountKey == current.accountKey) {
                 learningStats = LearningStats.fromJson(json)
-                message = "已重置智能防误判学习权重"
+                message = "已重置偏好记忆"
             }
         }
     }
 
     fun homeSimulate(scenario: String) {
         when (scenario) {
-            "sms_ticket" -> pulseHomePill("捕获航旅纵横出票短信 · 自动核销提案", "travel", 1200L) {
+            "sms_ticket" -> pulseHomePill("识别到出票短信 · 自动更新登机牌", "travel", 1200L) {
                 dispatchHomeAction(
                     JSONObject().put("action", "simulate_scenario").put("scenario", scenario),
                     { it.copy(showcaseMode = true, dayModeOverride = "ACTIVE_TIMELINE", simulatedSmsTicket = true) },
-                    toast = "已通过出票短信自动核销，点击卡片查看 3D 登机牌"
+                    toast = "已根据出票短信自动确认，点击卡片查看电子登机牌"
                 )
             }
-            "emergency_alert" -> pulseHomePill("预警：MU5102 预计延误 75m · 触发红线熔断", "dining", 1200L) {
+            "emergency_alert" -> pulseHomePill("提醒：MU5102 预计延误 75 分钟 · 已准备备选方案", "dining", 1200L) {
                 dispatchHomeAction(
                     JSONObject().put("action", "simulate_scenario").put("scenario", scenario),
                     { it.copy(showcaseMode = true, dayModeOverride = "ACTIVE_TIMELINE", simulatedAlertCardId = "evt_travel_outbound", appliedPlanB = null) },
-                    toast = "监测到航班延误，点击红线查看 AI B 计划"
+                    toast = "监测到航班延误，点击提醒查看备选方案"
                 )
             }
-            "joke_misjudgment" -> pulseHomePill("捕获群聊：走，明天飞巴黎喝咖啡！", "explore", 1200L) {
+            "joke_misjudgment" -> pulseHomePill("识别群聊：走，明天飞巴黎喝咖啡！", "explore", 1200L) {
                 dispatchHomeAction(
                     JSONObject().put("action", "simulate_scenario").put("scenario", scenario),
                     { it.copy(dayModeOverride = "ACTIVE_TIMELINE", simulatedJoke = true, dismissedIds = it.dismissedIds - "evt_joke_paris") },
-                    toast = "已插入疑似玩笑卡片 · 请向左滑动雾化移除"
+                    toast = "已添加疑似闲聊卡片 · 可向左滑动忽略"
                 )
             }
             "load_showcase" -> dispatchHomeAction(
                 JSONObject().put("action", "simulate_scenario").put("scenario", scenario),
                 { LocalAuraMutationState(showcaseMode = true, dayModeOverride = "ACTIVE_TIMELINE") },
-                toast = "已切换至 AuraFlow 全场景流光演示"
+                toast = "已切换至示例日程"
             )
             "exit_showcase" -> dispatchHomeAction(
                 JSONObject().put("action", "simulate_scenario").put("scenario", scenario),
                 { LocalAuraMutationState(showcaseMode = false, dayModeOverride = "AUTO") },
-                toast = "已切换回真实线索联动视图"
+                toast = "已返回我的真实日程"
             )
             "reset_flight_proposal" -> dispatchHomeAction(
                 JSONObject().put("action", "simulate_scenario").put("scenario", scenario),
                 { it.copy(simulatedSmsTicket = false, confirmedIds = it.confirmedIds - "evt_travel_outbound", appliedPlanB = null) },
-                toast = "航班已重置为未订票提案态"
+                toast = "航班已重置为待确认状态"
             )
             "reset_showcase" -> dispatchHomeAction(
                 JSONObject().put("action", "simulate_scenario").put("scenario", scenario),
                 { LocalAuraMutationState(showcaseMode = it.showcaseMode, dayModeOverride = if (it.showcaseMode) "ACTIVE_TIMELINE" else "AUTO") },
-                toast = "已重置演示状态"
+                toast = "已重置示例状态"
             )
         }
     }

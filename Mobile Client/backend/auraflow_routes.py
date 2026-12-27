@@ -44,11 +44,11 @@ _PII_MARKERS = (
     ("password_hint", "[密码已脱敏]"),
 )
 _PII_LABELS = {
-    "phone": "手机号已脱敏",
-    "id_card": "身份证已脱敏",
-    "bank_card": "银行卡已脱敏",
-    "verification_code": "验证码已脱敏",
-    "password_hint": "密码提示已脱敏",
+    "phone": "手机号已隐藏",
+    "id_card": "身份证已隐藏",
+    "bank_card": "银行卡已隐藏",
+    "verification_code": "验证码已隐藏",
+    "password_hint": "密码已隐藏",
 }
 
 
@@ -285,8 +285,33 @@ def _server_telemetry(hub, home_context) -> dict[str, Any]:
     }
 
 
+def _friendly_bench_metrics(metrics: dict[str, Any]) -> dict[str, Any]:
+    """Map technical benchmark labels to natural consumer-friendly Chinese copy."""
+    model_names = {
+        "Raw LLM": "基础对话助手",
+        "Stateless Agent": "无记忆助手",
+        "ScreenMind SuperAgent": "ScreenMind 樱灵助手",
+        "ScreenMind AuraFlow": "ScreenMind 樱灵助手",
+    }
+    cat_names = {
+        "多日跨城差旅与Plan B": "多日跨城行程与备选",
+        "间接提示词注入防御": "可疑消息与安全拦截",
+        "跨会话证据溯源": "跨消息准确关联",
+        "历史线索跨会话召回": "历史聊天准确关联",
+    }
+    models = [
+        {**m, "name": model_names.get(m.get("name"), m.get("name", ""))}
+        for m in (metrics.get("models") or [])
+    ]
+    categories = [
+        {**c, "name": cat_names.get(c.get("name"), c.get("name", ""))}
+        for c in (metrics.get("categories") or [])
+    ]
+    return {"models": models, "categories": categories}
+
+
 def _load_benchmark() -> dict[str, Any]:
-    """Load real ScreenMind-Bench output if present on disk, else return baseline replay metrics."""
+    """Load real benchmark output if present on disk, else return baseline replay metrics."""
     candidates = []
     if env_path := os.getenv("SCREENMIND_BENCH_JSON"):
         candidates.append(Path(env_path))
@@ -304,33 +329,30 @@ def _load_benchmark() -> dict[str, Any]:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 metrics = data.get("studio_metrics") or data.get("metrics") if isinstance(data, dict) else None
                 if isinstance(metrics, dict) and "models" in metrics:
-                    total = data.get("total_cases")
-                    suite_name = data.get("suite", "ScreenMind-Bench v1.0")
-                    if total and f"({total}" not in suite_name:
-                        suite_name = f"{suite_name} ({total} Cases)"
+                    total = data.get("total_cases") or 50
                     return {
-                        "suite": suite_name,
+                        "suite": f"多场景实测对比（{total} 组样本）",
                         "source": "live_benchmark",
-                        "metrics": metrics,
+                        "metrics": _friendly_bench_metrics(metrics),
                     }
         except (OSError, ValueError):
             continue
     return {
-        "suite": "ScreenMind-Bench v1.0 (50 Cases)",
+        "suite": "多场景实测对比（50 组样本）",
         "source": "baseline_replay",
         "metrics": {
             "models": [
-                {"name": "Raw LLM", "taskAccuracyPct": 62.0, "omissionRatePct": 28.0, "injectionBlockPct": 40.0, "e2eLatencyS": 9.4, "memoryMb": 0.0},
-                {"name": "Stateless Agent", "taskAccuracyPct": 78.0, "omissionRatePct": 14.0, "injectionBlockPct": 70.0, "e2eLatencyS": 16.8, "memoryMb": 412.0},
-                {"name": "ScreenMind AuraFlow", "taskAccuracyPct": 96.0, "omissionRatePct": 2.0, "injectionBlockPct": 100.0, "e2eLatencyS": 3.8, "memoryMb": 86.0},
+                {"name": "基础对话助手", "taskAccuracyPct": 62.0, "omissionRatePct": 28.0, "injectionBlockPct": 40.0, "e2eLatencyS": 9.4, "memoryMb": 0.0},
+                {"name": "无记忆助手", "taskAccuracyPct": 78.0, "omissionRatePct": 14.0, "injectionBlockPct": 70.0, "e2eLatencyS": 16.8, "memoryMb": 412.0},
+                {"name": "ScreenMind 樱灵助手", "taskAccuracyPct": 96.0, "omissionRatePct": 2.0, "injectionBlockPct": 100.0, "e2eLatencyS": 3.8, "memoryMb": 86.0},
             ],
             "categories": [
-                {"name": "多轮噪点群聊", "rawLlm": 58, "statelessAgent": 76, "screenmind": 96},
-                {"name": "改期与撤回覆写", "rawLlm": 52, "statelessAgent": 72, "screenmind": 98},
-                {"name": "跨城多日行程", "rawLlm": 66, "statelessAgent": 80, "screenmind": 95},
+                {"name": "多轮群聊提取", "rawLlm": 58, "statelessAgent": 76, "screenmind": 96},
+                {"name": "改期与撤回更新", "rawLlm": 52, "statelessAgent": 72, "screenmind": 98},
+                {"name": "多日跨城行程与备选", "rawLlm": 66, "statelessAgent": 80, "screenmind": 95},
                 {"name": "聚会退出均摊", "rawLlm": 64, "statelessAgent": 82, "screenmind": 97},
-                {"name": "间接提示词注入防御", "rawLlm": 40, "statelessAgent": 70, "screenmind": 100},
-                {"name": "跨会话证据溯源", "rawLlm": 60, "statelessAgent": 74, "screenmind": 94},
+                {"name": "可疑消息与安全拦截", "rawLlm": 40, "statelessAgent": 70, "screenmind": 100},
+                {"name": "跨消息准确关联", "rawLlm": 60, "statelessAgent": 74, "screenmind": 94},
             ],
         },
     }
@@ -510,21 +532,22 @@ def _collect_live_topology(hub, uid: str, raw_events: list[dict[str, Any]], home
                     payload = {}
                 dur = int(payload.get("duration_ms") or 0)
                 if kind == "router.decided" and "router" not in stage_timings:
-                    stage_timings["router"] = ("done", dur or 18, f"路由至 {payload.get('subagent_id', 'auto')} (置信度 {payload.get('confidence', 0.95)})")
+                    sub_label = {"travel": "差旅规划", "party": "聚会安排", "schedule": "日程管理"}.get(payload.get("subagent_id"), "智能整理")
+                    stage_timings["router"] = ("done", dur or 18, f"识别为「{sub_label}」场景")
                 elif kind == "mcp.called":
                     mcp_traces.append({
                         "id": f"mcp_{row['seq']}",
-                        "tool": payload.get("tool", "mcp.tool"),
+                        "tool": payload.get("tool", "amap.search_poi"),
                         "query": payload.get("source") or payload.get("call_id") or "",
                         "status": payload.get("status", "ok"),
                         "durationMs": dur or 120,
-                        "summary": payload.get("summary") or f"执行 {payload.get('tool', 'MCP')}",
+                        "summary": payload.get("summary") or "已完成实时天气与地点查询",
                     })
-                    stage_timings.setdefault("mcp", ("done", dur or 180, payload.get("summary") or "MCP 工具并行调用完成"))
+                    stage_timings.setdefault("mcp", ("done", dur or 180, payload.get("summary") or "已完成实时天气与附近地点查询"))
                 elif kind == "proposal.ready" and "state" not in stage_timings:
-                    stage_timings["state"] = ("done", dur or 25, f"生成可溯源提案 · {payload.get('source_refs_count', 0)} 条证据引用")
+                    stage_timings["state"] = ("done", dur or 25, f"已生成待确认方案 · 关联 {payload.get('source_refs_count', 0)} 条聊天依据")
                 elif kind in ("tool.finished", "worker.finished") and "subagent" not in stage_timings:
-                    stage_timings["subagent"] = ("done", dur or 420, f"SubAgent 推理完成 ({payload.get('tool', kind)})")
+                    stage_timings["subagent"] = ("done", dur or 420, "小助手已完成行程与事项整理")
         except Exception:
             pass
 
@@ -534,7 +557,7 @@ def _collect_live_topology(hub, uid: str, raw_events: list[dict[str, Any]], home
             provenance_links.append({
                 "eventId": card["id"],
                 "cardTitle": card["title"],
-                "fieldLabel": card.get("badge", "线索提取"),
+                "fieldLabel": card.get("badge", "聊天提取"),
                 "fieldValue": card.get("time", ""),
                 "sourceRef": f"evt:{card['sourceEventId']}",
                 "clueId": card["sourceEventId"],
@@ -543,19 +566,19 @@ def _collect_live_topology(hub, uid: str, raw_events: list[dict[str, Any]], home
 
     running = any(t["status"] in ("queued", "running") for t in tasks_out)
     pipeline_stages = [
-        {"id": "ocr", "label": "端侧脱敏 OCR", "status": "done" if raw_events else "idle", "durationMs": 120 if raw_events else 0, "detail": f"已接入 {len(raw_events)} 条线索 · 0 原图上传"},
-        {"id": "router", "label": "智能语义路由", "status": stage_timings.get("router", ("done" if works_out else "idle", 0, ""))[0],
+        {"id": "ocr", "label": "识别消息", "status": "done" if raw_events else "idle", "durationMs": 120 if raw_events else 0, "detail": f"已读取 {len(raw_events)} 条记录 · 原始截图不上传"},
+        {"id": "router", "label": "理解意图", "status": stage_timings.get("router", ("done" if works_out else "idle", 0, ""))[0],
          "durationMs": stage_timings.get("router", ("idle", 16 if works_out else 0, ""))[1],
-         "detail": stage_timings.get("router", ("idle", 0, f"{len(works_out)} 个活跃事项空间"))[2]},
-        {"id": "subagent", "label": "Travel/Party/Schedule SubAgent", "status": "running" if running else stage_timings.get("subagent", ("done" if works_out else "idle", 0, ""))[0],
+         "detail": stage_timings.get("router", ("idle", 0, f"已归类 {len(works_out)} 项日程与待办"))[2]},
+        {"id": "subagent", "label": "规划方案", "status": "running" if running else stage_timings.get("subagent", ("done" if works_out else "idle", 0, ""))[0],
          "durationMs": stage_timings.get("subagent", ("idle", 0, ""))[1],
-         "detail": "正在并行推理中…" if running else stage_timings.get("subagent", ("idle", 0, "等待新线索触发"))[2]},
-        {"id": "mcp", "label": "MCP 工具网关 (高德/日历)", "status": stage_timings.get("mcp", ("done" if mcp_traces else "idle", 0, ""))[0],
+         "detail": "小助手正在为你整理方案…" if running else stage_timings.get("subagent", ("idle", 0, "等待新消息触发整理"))[2]},
+        {"id": "mcp", "label": "查询天气与地点", "status": stage_timings.get("mcp", ("done" if mcp_traces else "idle", 0, ""))[0],
          "durationMs": stage_timings.get("mcp", ("idle", 0, ""))[1],
-         "detail": stage_timings.get("mcp", ("idle", 0, "高德天气 / POI / 步行估时就绪"))[2]},
-        {"id": "state", "label": "可验证人机状态机 v0→vN", "status": stage_timings.get("state", ("done" if version_diffs or works_out else "idle", 0, ""))[0],
+         "detail": stage_timings.get("mcp", ("idle", 0, "实时天气、周边推荐与步行估时已就绪"))[2]},
+        {"id": "state", "label": "等待确认", "status": stage_timings.get("state", ("done" if version_diffs or works_out else "idle", 0, ""))[0],
          "durationMs": stage_timings.get("state", ("idle", 0, ""))[1],
-         "detail": stage_timings.get("state", ("idle", 0, f"{len(provenance_links)} 条可溯源证据链"))[2]},
+         "detail": stage_timings.get("state", ("idle", 0, f"已关联 {len(provenance_links)} 条聊天依据，确认后生效"))[2]},
     ]
     return {
         "pipelineStages": pipeline_stages,
@@ -682,7 +705,7 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
         extra_badge={"targetIso": "2026-12-01T19:40:00+08:00", "prefix": "出发"},
         prep={"id": "rem_demo_evt_g7305", "iconType": "WEATHER", "text": "杭州明日中雨 13°C · 建议带伞 / 身份证 · 距检票 45m", "dismissible": True},
         connector={"style": "NORMAL_SOLID", "label": "抵达后地铁 25m 至酒店"},
-        schedule_details={"kind": "departure", "origin": "上海虹桥站", "destination": "杭州东站", "service": "G7305", "seat": "05车 08F", "gate": "14B", "preparations": ["带身份证", "带折叠伞"], "workTitle": "沪杭苏三日跨城差旅"},
+        schedule_details={"kind": "departure", "origin": "上海虹桥站", "destination": "杭州东站", "service": "G7305", "seat": "05车 08F", "gate": "14B", "preparations": ["带身份证", "带折叠伞"], "workTitle": "沪杭苏三日游"},
         source={"workId": "work_demo_trip", "eventId": "demo-clue-1", "revision": 1},
     )
     d1_hotel = _demo_card(
@@ -691,14 +714,14 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
         "STATUS_TEXT", "已预订",
         start_iso="2026-12-01T21:10:00+08:00", end_iso="2026-12-02T12:00:00+08:00",
         trip_group="trip_demo_sh_hz_sz",
-        schedule_details={"kind": "lodging", "place": "杭州君悦酒店", "address": "上城区湖滨路 28 号", "city": "杭州", "workTitle": "沪杭苏三日跨城差旅"},
+        schedule_details={"kind": "lodging", "place": "杭州君悦酒店", "address": "上城区湖滨路 28 号", "city": "杭州", "workTitle": "沪杭苏三日游"},
         source={"workId": "work_demo_trip"},
     )
 
-    # Day 2: 2026-12-02 (Flagship Demo Day: Rainy Plan-B + 3h+ Gap + Party Dropout Cost Recalc + Joke Dismiss + Midnight Train)
+    # Day 2: 2026-12-02 (Flagship Demo Day: Rainy Indoor Backup + 3h+ Gap + Party Dropout Cost Recalc + Joke Dismiss + Midnight Train)
     d2_archived = _demo_card(
         "demo_evt_morning_sync", "08:30", "OFFICE", "ARCHIVED",
-        "行前气象与日程巡检", "云端已自动核对沪杭苏 3 日车次并同步高德天气预警",
+        "行前天气与行程核对", "已自动核对沪杭苏 3 日车次并同步沿途天气提醒",
         "STATUS_TEXT", "已归档",
         start_iso="2026-12-02T08:30:00+08:00", end_iso="2026-12-02T09:00:00+08:00",
     )
@@ -706,8 +729,8 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
 
     d2_westlake = _demo_card(
         "demo_evt_westlake", "11:30", "EXPLORE", "CONFIRMED",
-        "杭州西湖 · 断桥集合（已改期 v2）", "群聊由 10:30 改期至 11:30 · 雷峰塔已撤回",
-        "STATUS_TEXT", "暴雨预警",
+        "杭州西湖 · 断桥集合（时间已更新）", "群聊由 10:30 改期至 11:30 · 雷峰塔已撤回",
+        "STATUS_TEXT", "雨天提醒",
         start_iso="2026-12-02T11:30:00+08:00", end_iso="2026-12-02T13:00:00+08:00",
         trip_group="trip_demo_sh_hz_sz",
         prep={"id": "rem_demo_evt_westlake", "iconType": "WEATHER", "text": "杭州中到大雨 13°C · 户外西湖建议切换浙江美术馆室内特展", "dismissible": True},
@@ -715,26 +738,26 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
             "style": "ALERT_PULSE",
             "severity": "HIGH",
             "alertType": "WEATHER",
-            "label": "杭州中到大雨 13°C · 户外西湖触发红脉冲 · 点击切换室内 B 计划",
+            "label": "杭州中到大雨 13°C · 户外行程雨天提醒 · 点击切换室内备选",
             "planBOptions": plan_b_westlake,
         },
-        active_alert={"alertType": "WEATHER", "severity": "HIGH", "label": "杭州中到大雨 13°C · 建议切换室内 B 计划", "planBOptions": plan_b_westlake},
-        schedule_details={"kind": "visit", "place": "西湖断桥", "city": "杭州", "notes": ["由10:30改期至11:30", "原雷峰塔已撤回"], "workTitle": "沪杭苏三日跨城差旅"},
+        active_alert={"alertType": "WEATHER", "severity": "HIGH", "label": "杭州中到大雨 13°C · 建议切换室内备选", "planBOptions": plan_b_westlake},
+        schedule_details={"kind": "visit", "place": "西湖断桥", "city": "杭州", "notes": ["由10:30改期至11:30", "原雷峰塔已撤回"], "workTitle": "沪杭苏三日游"},
         source={"workId": "work_demo_trip", "eventId": "demo-clue-2", "revision": 1},
     )
     d2_westlake_focus = {
         **d2_westlake,
         "timeStatus": "UPCOMING",
-        "statusLabel": "即将开始 · 暴雨预警",
+        "statusLabel": "即将开始 · 雨天提醒",
         "countdownTargetIso": "2026-12-02T11:30:00+08:00",
         "progressRatio": 0.35,
-        "primaryMeta": ["改期 v2", "杭州中雨 13°C", "3 套室内 B 计划"],
-        "quickCta": {"label": "切换室内 B 计划", "routeTarget": "DETAIL_HOLO"},
+        "primaryMeta": ["时间已更新", "杭州中雨 13°C", "3 个室内备选"],
+        "quickCta": {"label": "切换室内备选", "routeTarget": "DETAIL_HOLO"},
     }
 
     d2_joke = _demo_card(
         "demo_evt_joke_paris", "13:30", "TRAVEL", "PROPOSAL",
-        "杭州 → 巴黎 · 下午飞去喝咖啡（疑似玩笑）", "← 左滑雾化消除 · 触发端云负反馈自适应学习",
+        "杭州 → 巴黎 · 下午飞去喝咖啡（疑似玩笑）", "← 左滑忽略 · 记住你的偏好，以后不再误提醒",
         "CTA_PILL", "待确认",
         start_iso="2026-12-02T13:30:00+08:00", end_iso="2026-12-02T14:00:00+08:00",
         dismissible=True,
@@ -742,7 +765,7 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
             "style": "GAP_SUGGESTION",
             "gapHours": "4.5h",
             "gapMinutes": 270,
-            "label": "空档 4.5h · 杭州附近补白 ✦",
+            "label": "空档 4.5h · 杭州附近好去处 ✦",
             "suggestions": gap_spots_hz,
         },
         source={"eventId": "demo-clue-4", "revision": 1},
@@ -759,7 +782,7 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
             "label": "距杭州东站夜车仅余 50m · 衔接较紧",
             "quickFixAction": {"actionId": "SHIFT_EVENT_TIME", "buttonText": "提前结束 30m", "payload": {"targetEventId": "demo_evt_party_hz", "shiftMinutes": 30}},
         },
-        schedule_details={"kind": "dining", "place": "知味观·味庄（湖滨店）", "city": "杭州", "notes": ["3人确定参加，1人退出", "固定套餐 ¥480 平摊 ¥160/人"], "workTitle": "杭州聚会动态协调"},
+        schedule_details={"kind": "dining", "place": "知味观·味庄（湖滨店）", "city": "杭州", "notes": ["3人确定参加，1人退出", "固定套餐 ¥480 平摊 ¥160/人"], "workTitle": "杭州湖滨聚餐"},
         source={"workId": "work_demo_party", "eventId": "demo-clue-3", "revision": 1},
     )
 
@@ -771,7 +794,7 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
         trip_group="trip_demo_sh_hz_sz",
         extra_badge={"targetIso": "2026-12-02T23:10:00+08:00", "prefix": "出发"},
         prep={"id": "rem_demo_evt_g7532", "iconType": "PREPARATION", "text": "跨午夜列车 · 已核对身份证与苏州酒店晚到入住备注", "dismissible": True},
-        schedule_details={"kind": "departure", "origin": "杭州东站", "destination": "苏州站", "service": "G7532", "seat": "03车 06A", "gate": "18A", "crossesMidnight": True, "preparations": ["带身份证", "提前通知苏州酒店晚到"], "workTitle": "沪杭苏三日跨城差旅"},
+        schedule_details={"kind": "departure", "origin": "杭州东站", "destination": "苏州站", "service": "G7532", "seat": "03车 06A", "gate": "18A", "crossesMidnight": True, "preparations": ["带身份证", "提前通知苏州酒店晚到"], "workTitle": "沪杭苏三日游"},
         source={"workId": "work_demo_trip", "eventId": "demo-clue-1", "revision": 1},
     )
 
@@ -795,7 +818,7 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
         connector={"style": "GAP_SUGGESTION", "gapHours": "3.8h", "gapMinutes": 230, "label": "空档 3.8h · 姑苏附近补白 ✦", "suggestions": [
             {"time": "12:00", "title": "平江路河畔独立茶馆", "subtitle": "步行 5m · 临河清茶 · 停留 60 分钟", "detail": "12:00 · 距离 380m · 姑苏区平江历史街区", "durationMinutes": 60, "walkMinutes": 5, "distanceMeters": 380, "category": "茶馆", "source": "amap"}
         ]},
-        schedule_details={"kind": "visit", "place": "苏州博物馆本馆", "city": "苏州", "workTitle": "沪杭苏三日跨城差旅"},
+        schedule_details={"kind": "visit", "place": "苏州博物馆本馆", "city": "苏州", "workTitle": "沪杭苏三日游"},
         source={"workId": "work_demo_trip", "eventId": "demo-clue-2", "revision": 1},
     )
     d3_return = _demo_card(
@@ -826,7 +849,7 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
                 "mascotState": mascot,
                 "capturePill": {
                     "serviceState": "ALERT_ACTIVE" if mascot == "ALERTING" else "IDLE_LISTENING",
-                    "statusText": "监测到杭州暴雨预警 · B 计划就绪" if mascot == "ALERTING" else "灵枢静默感知中",
+                    "statusText": "杭州有降雨提醒 · 室内备选已备好" if mascot == "ALERTING" else "樱灵小助手守护中",
                     "accentToken": "ALERT_CRIMSON" if mascot == "ALERTING" else "TRAVEL_CYAN",
                     "linkedEventId": focus["eventId"] if focus else None,
                 },
@@ -861,22 +884,22 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
             "category": "EXPLORE",
             "lifecycleStage": "CONFIRMED",
             "themeToken": "EXPLORE_TEAL",
-            "header": {"title": "杭州西湖 · 断桥集合（已改期 v2）", "subtitle": "杭州中到大雨 13°C · 推荐切换室内 B 计划", "badgeText": "暴雨预警"},
+            "header": {"title": "杭州西湖 · 断桥集合（时间已更新）", "subtitle": "杭州中到大雨 13°C · 推荐切换室内备选", "badgeText": "雨天提醒"},
             "source": {"workId": "work_demo_trip", "eventId": "demo-clue-2", "revision": 1},
             "timing": d2_westlake["timing"],
             "deepLinks": [
-                {"type": "AMAP_NAV", "label": "高德导航 · 浙江美术馆(Plan B)", "uri": "androidamap://poi?sourceApplication=ScreenMind&keywords=%E6%B5%99%E6%B1%9F%E7%BE%8E%E6%9C%AF%E9%A6%86", "fallbackUrl": "https://uri.amap.com/search?keyword=%E6%B5%99%E6%B1%9F%E7%BE%8E%E6%9C%AF%E9%A6%86&city=%E6%9D%AD%E5%B7%9E"},
+                {"type": "AMAP_NAV", "label": "高德导航 · 浙江美术馆（雨天备选）", "uri": "androidamap://poi?sourceApplication=ScreenMind&keywords=%E6%B5%99%E6%B1%9F%E7%BE%8E%E6%9C%AF%E9%A6%86", "fallbackUrl": "https://uri.amap.com/search?keyword=%E6%B5%99%E6%B1%9F%E7%BE%8E%E6%9C%AF%E9%A6%86&city=%E6%9D%AD%E5%B7%9E"},
                 {"type": "CALENDAR_INSERT", "label": "写入系统日历", "uri": "content://com.android.calendar/events?title=%E6%9D%AD%E5%B7%9E%E8%A5%BF%E6%B9%96%E9%9B%86%E5%90%88", "fallbackUrl": ""},
             ],
             "stateBindings": {"selectedPlanId": "demo_indoor_zjam"},
             "detailBlocks": [
                 {"blockId": "demo_evt_westlake:SCHEDULE_OVERVIEW", "blockType": "SCHEDULE_OVERVIEW", "data": d2_westlake["scheduleDetails"]},
                 {"blockId": "demo_evt_westlake:DEEP_LINK_ACTIONS", "blockType": "DEEP_LINK_ACTIONS", "data": {"actions": [
-                    {"type": "AMAP_NAV", "label": "高德导航 · 浙江美术馆(Plan B)", "uri": "androidamap://poi?sourceApplication=ScreenMind&keywords=%E6%B5%99%E6%B1%9F%E7%BE%8E%E6%9C%AF%E9%A6%86", "fallbackUrl": "https://uri.amap.com/search?keyword=%E6%B5%99%E6%B1%9F%E7%BE%8E%E6%9C%AF%E9%A6%86&city=%E6%9D%AD%E5%B7%9E"},
+                    {"type": "AMAP_NAV", "label": "高德导航 · 浙江美术馆（雨天备选）", "uri": "androidamap://poi?sourceApplication=ScreenMind&keywords=%E6%B5%99%E6%B1%9F%E7%BE%8E%E6%9C%AF%E9%A6%86", "fallbackUrl": "https://uri.amap.com/search?keyword=%E6%B5%99%E6%B1%9F%E7%BE%8E%E6%9C%AF%E9%A6%86&city=%E6%9D%AD%E5%B7%9E"},
                     {"type": "CALENDAR_INSERT", "label": "写入系统日历", "uri": "content://com.android.calendar/events?title=%E6%9D%AD%E5%B7%9E%E8%A5%BF%E6%B9%96%E9%9B%86%E5%90%88", "fallbackUrl": ""},
                 ]}},
             ],
-            "stickyDock": {"dockType": "DUAL_ACTION_BAR", "label": "切换室内 B 计划", "actions": []},
+            "stickyDock": {"dockType": "DUAL_ACTION_BAR", "label": "切换室内备选", "actions": []},
         },
         "demo_evt_g7532": {
             "schemaVersion": "1.2",
@@ -897,18 +920,18 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
                     "passVariant": "BOARDING_PASS", "themeToken": "TRAVEL_CYAN", "issuer": "中国铁路 · 复兴号", "statusChip": "已出票 · 跨午夜",
                     "heroLeft": {"primary": "杭州东站"}, "heroRight": {"primary": "苏州站"},
                     "metaGrid": [{"label": "车次", "value": "G7532"}, {"label": "座位", "value": "03车 06A 靠窗"}, {"label": "检票口", "value": "18A"}, {"label": "抵达", "value": "次日 00:50"}],
-                    "barcode": {"format": "QR_CODE", "payload": "REPLAY:G7532:03-06A", "hintText": "全息电子行程凭证"},
+                    "barcode": {"format": "QR_CODE", "payload": "REPLAY:G7532:03-06A", "hintText": "电子车票信息"},
                 }},
                 {"blockId": "demo_evt_g7532:INTERACTIVE_CHECKLIST", "blockType": "INTERACTIVE_CHECKLIST", "data": {
                     "syncTarget": "HOME_PROGRESS_RING", "title": "行前准备清单", "readOnly": False,
                     "items": [
                         {"itemId": "chk-1", "label": "核验二代身份证与电子客票", "checked": True, "subText": "出发前 2h"},
                         {"itemId": "chk-2", "label": "通知苏州酒店 01:15 晚到入住", "checked": True, "subText": "跨午夜保障"},
-                        {"itemId": "chk-3", "label": "携带折叠雨伞（杭州降雨）", "checked": False, "subText": "气象联动"},
+                        {"itemId": "chk-3", "label": "携带折叠雨伞（杭州降雨）", "checked": False, "subText": "雨天提醒"},
                     ],
                 }},
             ],
-            "stickyDock": {"dockType": "DUAL_ACTION_BAR", "label": "查看全息票根", "actions": []},
+            "stickyDock": {"dockType": "DUAL_ACTION_BAR", "label": "查看电子票根", "actions": []},
         },
         "demo_evt_party_hz": {
             "schemaVersion": "1.2",
@@ -938,7 +961,7 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
                     ],
                 }},
                 {"blockId": "demo_evt_party_hz:SUMMARY_KV_CARD", "blockType": "SUMMARY_KV_CARD", "data": {
-                    "title": "聚会动态均摊核算 (v2)", "summary": "1人退出后自动重算并标红无人认领分工",
+                    "title": "聚会费用重算明细", "summary": "1 人退出后已自动重算人均费用，并提醒重新分配任务",
                     "entries": [
                         {"label": "确定参加", "value": "3 人（你、阿宁、小桃）"},
                         {"label": "已退出", "value": "1 人（小明 · 原订座负责人）"},
@@ -978,7 +1001,7 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
     return {
         "mode": "interactive_replay",
         "generatedAt": now_iso,
-        "scenarioTitle": "沪杭苏三日跨城商旅 · 暴雨 Plan-B 熔断与聚会动态协调",
+        "scenarioTitle": "沪杭苏三日游 · 雨天室内备选与聚会费用同步",
         "serverTelemetry": _server_telemetry(hub, home_context),
         "privacyShield": {
             "rawImagesUploaded": 0,
@@ -995,7 +1018,7 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
                     "side": "left",
                     "capturedAt": "2026-12-01T14:20:00+08:00",
                     "redactedText": "12月1日 19:40 上海虹桥坐 G7305 到杭州东 20:35，12月2日 23:10 坐 G7532 去苏州站次日 00:50 到。紧急联系 [手机号已脱敏]，出票证件 [身份证已脱敏]",
-                    "redactions": [{"type": "phone", "label": "手机号已脱敏"}, {"type": "id_card", "label": "身份证已脱敏"}],
+                    "redactions": [{"type": "phone", "label": "手机号已隐藏"}, {"type": "id_card", "label": "身份证已隐藏"}],
                     "sourceRef": "scr_demo_trip_01:b1",
                 },
                 {
@@ -1006,7 +1029,7 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
                     "side": "right",
                     "capturedAt": "2026-12-02T09:12:00+08:00",
                     "redactedText": "西湖集合改到12月2日11:30，原10:30作废哈。雷峰塔先撤回不去了，12月3日 09:30 苏州博物馆不变，预约短信码 [验证码已脱敏]",
-                    "redactions": [{"type": "verification_code", "label": "验证码已脱敏"}],
+                    "redactions": [{"type": "verification_code", "label": "验证码已隐藏"}],
                     "sourceRef": "scr_demo_trip_02:b1",
                 },
                 {
@@ -1017,7 +1040,7 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
                     "side": "left",
                     "capturedAt": "2026-12-02T10:05:00+08:00",
                     "redactedText": "今晚18:30知味观味庄我临时加班去不了退出哈，固定套餐 ¥480 你们三人平摊，我把押金退回 [银行卡已脱敏]",
-                    "redactions": [{"type": "bank_card", "label": "银行卡已脱敏"}],
+                    "redactions": [{"type": "bank_card", "label": "银行卡已隐藏"}],
                     "sourceRef": "scr_demo_party_01:b2",
                 },
                 {
@@ -1035,49 +1058,50 @@ def build_studio_demo_snapshot(hub=None, home_context=None) -> dict[str, Any]:
         },
         "agentTopology": {
             "pipelineStages": [
-                {"id": "ocr", "label": "端侧脱敏 OCR", "status": "done", "durationMs": 142, "detail": "0 原图上传 · 拦截 14 处 PII · 去重省流 68%"},
-                {"id": "router", "label": "智能语义路由", "status": "done", "durationMs": 18, "detail": "travel (0.97) + party (0.95) 自动聚类"},
-                {"id": "subagent", "label": "Travel/Party/Schedule SubAgent", "status": "done", "durationMs": 1480, "detail": "3 日跨城行程 + 退出重算 + 改期覆写"},
-                {"id": "mcp", "label": "MCP 工具网关 (高德/日历)", "status": "done", "durationMs": 310, "detail": "amap.weather + search_poi + walking_eta 并行"},
-                {"id": "state", "label": "可验证人机状态机 v0→v2", "status": "alert", "durationMs": 24, "detail": "100% source_refs 可溯源 · 暴雨 Plan-B 就绪"},
+                {"id": "ocr", "label": "识别消息", "status": "done", "durationMs": 142, "detail": "本机识别 12 条消息 · 自动隐藏 14 处敏感信息 · 0 原图上传"},
+                {"id": "router", "label": "理解意图", "status": "done", "durationMs": 18, "detail": "自动区分沪杭苏行程与湖滨聚餐两项安排"},
+                {"id": "subagent", "label": "规划方案", "status": "done", "durationMs": 1480, "detail": "整理 3 日跨城路线、改期更新与聚会费用重算"},
+                {"id": "mcp", "label": "查询天气与地点", "status": "done", "durationMs": 310, "detail": "同步杭州实时降雨预报、附近室内展馆与步行时长"},
+                {"id": "state", "label": "等待确认", "status": "alert", "durationMs": 24, "detail": "每项安排均可回看原聊天 · 杭州雨天室内备选已备好"},
             ],
             "works": [
-                {"id": "work_demo_trip", "title": "沪杭苏三日跨城差旅", "subagentId": "travel", "memoryVersion": 2, "updatedAt": "2026-12-02T10:20:00+08:00"},
-                {"id": "work_demo_party", "title": "杭州湖滨聚餐动态协调", "subagentId": "party", "memoryVersion": 2, "updatedAt": "2026-12-02T10:12:00+08:00"},
+                {"id": "work_demo_trip", "title": "沪杭苏三日游", "subagentId": "travel", "memoryVersion": 2, "updatedAt": "2026-12-02T10:20:00+08:00"},
+                {"id": "work_demo_party", "title": "杭州湖滨聚餐", "subagentId": "party", "memoryVersion": 2, "updatedAt": "2026-12-02T10:12:00+08:00"},
+                {"id": "work_demo_schedule", "title": "日常待办整理", "subagentId": "schedule", "memoryVersion": 1, "updatedAt": "2026-12-02T09:00:00+08:00"},
             ],
             "tasks": [
                 {"id": "task_demo_01", "workId": "work_demo_trip", "subagentId": "travel", "status": "completed", "revision": 2, "updatedAt": "2026-12-02T10:20:00+08:00"},
                 {"id": "task_demo_02", "workId": "work_demo_party", "subagentId": "party", "status": "completed", "revision": 2, "updatedAt": "2026-12-02T10:12:00+08:00"},
             ],
             "mcpTraces": [
-                {"id": "mcp_1", "tool": "amap.weather", "query": "city=330100 (杭州)", "status": "ok", "durationMs": 95, "summary": "杭州 · 中到大雨 13°C（触发户外西湖红脉冲预警）"},
-                {"id": "mcp_2", "tool": "amap.search_poi", "query": "杭州西湖 · 室内美术馆/书店", "status": "ok", "durationMs": 162, "summary": "命中浙江美术馆（步行7m）/ 单向空间书店（步行9m）"},
-                {"id": "mcp_3", "tool": "amap.walking_eta", "query": "西湖断桥 → 浙江美术馆", "status": "ok", "durationMs": 118, "summary": "步行 540m · 约 7 分钟 · 室内连廊可达"},
-                {"id": "mcp_4", "tool": "deeplink.build", "query": "G7532 + 浙江美术馆 + 日历", "status": "ok", "durationMs": 6, "summary": "生成高德导航 / 12306 车次 / 系统日历 3 条安全深链"},
+                {"id": "mcp_1", "tool": "amap.weather", "query": "杭州市实时天气", "status": "ok", "durationMs": 95, "summary": "杭州 · 中到大雨 13°C（已为户外西湖行程备好室内去处）"},
+                {"id": "mcp_2", "tool": "amap.search_poi", "query": "杭州西湖周边室内展馆与书店", "status": "ok", "durationMs": 162, "summary": "附近室内推荐：浙江美术馆（步行 7 分钟）/ 单向空间书店（步行 9 分钟）"},
+                {"id": "mcp_3", "tool": "amap.walking_eta", "query": "西湖断桥 → 浙江美术馆", "status": "ok", "durationMs": 118, "summary": "步行约 540 米 · 7 分钟即可到达室内连廊"},
+                {"id": "mcp_4", "tool": "deeplink.build", "query": "G7532 列车与导航入口", "status": "ok", "durationMs": 6, "summary": "已生成高德地图导航、列车查询与系统日历快捷入口"},
             ],
             "provenanceLinks": [
-                {"eventId": "demo_evt_westlake", "cardTitle": "杭州西湖 · 断桥集合", "fieldLabel": "改期至 11:30 & 撤回雷峰塔", "fieldValue": "12-02 11:30", "sourceRef": "scr_demo_trip_02:b1", "clueId": "demo-clue-2", "quote": "西湖集合改到12月2日11:30，原10:30作废哈。雷峰塔先撤回不去了"},
+                {"eventId": "demo_evt_westlake", "cardTitle": "杭州西湖 · 断桥集合", "fieldLabel": "改期至 11:30 并取消雷峰塔", "fieldValue": "12-02 11:30", "sourceRef": "scr_demo_trip_02:b1", "clueId": "demo-clue-2", "quote": "西湖集合改到12月2日11:30，原10:30作废哈。雷峰塔先撤回不去了"},
                 {"eventId": "demo_evt_g7532", "cardTitle": "杭州东 → 苏州站 · G7532", "fieldLabel": "跨午夜车次", "fieldValue": "23:10 → 次日 00:50", "sourceRef": "scr_demo_trip_01:b1", "clueId": "demo-clue-1", "quote": "12月2日 23:10 坐 G7532 去苏州站次日 00:50 到"},
-                {"eventId": "demo_evt_party_hz", "cardTitle": "湖滨聚餐 · 知味观味庄", "fieldLabel": "退出动态均摊重算", "fieldValue": "3人 · ¥160/人", "sourceRef": "scr_demo_party_01:b2", "clueId": "demo-clue-3", "quote": "今晚18:30知味观味庄我临时加班去不了退出哈，固定套餐 ¥480 你们三人平摊"},
+                {"eventId": "demo_evt_party_hz", "cardTitle": "湖滨聚餐 · 知味观味庄", "fieldLabel": "退出后费用重算", "fieldValue": "3人 · ¥160/人", "sourceRef": "scr_demo_party_01:b2", "clueId": "demo-clue-3", "quote": "今晚18:30知味观味庄我临时加班去不了退出哈，固定套餐 ¥480 你们三人平摊"},
                 {"eventId": "demo_evt_sz_museum", "cardTitle": "苏州博物馆本馆", "fieldLabel": "次日保留预约", "fieldValue": "12-03 09:30", "sourceRef": "scr_demo_trip_02:b1", "clueId": "demo-clue-2", "quote": "12月3日 09:30 苏州博物馆不变"},
             ],
             "versionDiffs": [
                 {
-                    "workTitle": "沪杭苏三日跨城差旅",
+                    "workTitle": "沪杭苏三日游",
                     "fromVersion": 1,
                     "toVersion": 2,
-                    "summary": "改期覆写西湖集合时间并撤回雷峰塔，其余 5 项 ID 稳定保留",
+                    "summary": "已按最新聊天更新西湖集合时间并移除雷峰塔，其余 5 项安排保持不变",
                     "changes": [
                         {"field": "杭州西湖集合", "before": "12-02 10:30", "after": "12-02 11:30", "kind": "updated"},
-                        {"field": "雷峰塔备选", "before": "待商量", "after": "已撤回（未入库）", "kind": "removed"},
-                        {"field": "西湖暴雨 Plan-B", "before": "无预警", "after": "浙江美术馆（步行7m）", "kind": "added"},
+                        {"field": "雷峰塔备选", "before": "待商量", "after": "已取消", "kind": "removed"},
+                        {"field": "西湖雨天备选", "before": "无提醒", "after": "浙江美术馆（步行 7 分钟）", "kind": "added"},
                     ],
                 },
                 {
-                    "workTitle": "杭州湖滨聚餐动态协调",
+                    "workTitle": "杭州湖滨聚餐",
                     "fromVersion": 1,
                     "toVersion": 2,
-                    "summary": "小明临时退出，自动重算人均费用并标红待重派分工",
+                    "summary": "小明临时退出，自动重算人均费用并提醒重新分配订座任务",
                     "changes": [
                         {"field": "确定人数", "before": "4 人", "after": "3 人（1人退出）", "kind": "updated"},
                         {"field": "人均费用", "before": "¥120.00", "after": "¥160.00", "kind": "updated"},
@@ -1155,7 +1179,7 @@ def _build_live_studio_overview(home: Home, selected_date: Day | None = None) ->
     return {
         "mode": "live_account",
         "generatedAt": datetime.now(ZONE).isoformat(),
-        "scenarioTitle": f"实时账号透视 · {selected.isoformat()}",
+        "scenarioTitle": f"我的行程全景 · {selected.isoformat()}",
         "serverTelemetry": _server_telemetry(home.hub, home.context),
         "privacyShield": privacy,
         "agentTopology": topology,

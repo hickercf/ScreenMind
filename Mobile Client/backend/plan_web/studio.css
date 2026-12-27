@@ -1,6 +1,6 @@
 @charset "UTF-8";
 /* ==========================================================================
-   ScreenMind · AuraFlow 樱花粉可爱卡通端云总控台
+   ScreenMind 微光 · 樱花粉可爱卡通行程全景
    Japanese Pastel Sakura Cartoon × Apple Polish · Light Sakura (Default) + Night Sakura
    Preserves exact 3-pane Command Center & Bench layout · 1920 / 1440 / 390px · WCAG AA+
    ========================================================================== */
@@ -2629,7 +2629,7 @@ a {
 }
 
 /* ==========================================================================
-   VIEW 2: 国奖评测中心 (EXACT LAYOUT PRESERVED)
+   VIEW 2: 效果对比 (EXACT LAYOUT PRESERVED)
    ========================================================================== */
 .bench-view {
   display: flex;

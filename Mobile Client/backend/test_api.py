@@ -200,6 +200,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(dl.status_code, 200)
         self.assertIn('href="/studio"', dl.text)
         self.assertIn('href="/plans"', dl.text)
+        for banned in ('国奖', '评委', '答辩', '脱敏', 'PII', 'OCR', 'MCP', 'SuperAgent', 'SDUI', '2C2G'):
+            self.assertNotIn(banned, dl.text, f'Unexpected internal jargon in /download: {banned}')
 
 
 if __name__ == '__main__':

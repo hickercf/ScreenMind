@@ -317,7 +317,7 @@ def showcase_template() -> dict[str, Any]:
                 "entities": ["10:30 速会", "30分钟", "已同步会议纪要模板"],
                 "detailBlocks": ["SUMMARY_CARD", "MEETING_CHECKLIST"],
                 "notes": [
-                    {"text": "核对 SDUI 原子组件 JSON 规范", "done": True},
+                    {"text": "核对行程展示与交互细节", "done": True},
                     {"text": "同步上海客户演示环境地址", "done": False},
                 ],
             },
@@ -1404,7 +1404,7 @@ def _build_live_plan_b_options(
                 "id": "travel_plan_b",
                 "actionId": "APPLY_PLAN_B",
                 "title": disruption.get("plan_b_title") or f"切换室内备选：{venue}",
-                "subtitle": addr or "云端 TravelAgent + 高德 MCP 推荐室内方案",
+                "subtitle": addr or "为你推荐附近室内避雨去处",
                 "kind": disruption.get("plan_b_action") or "replace_indoor",
                 "payload": {
                     "eventId": cid,

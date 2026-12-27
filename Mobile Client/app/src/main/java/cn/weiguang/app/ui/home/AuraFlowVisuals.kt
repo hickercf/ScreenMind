@@ -272,7 +272,7 @@ fun TravelCorridorCanvas(
                 canvas.nativeCanvas.drawText(plan.depHub, p1.x, p1.y + 20.dp.toPx(), labelPaint)
                 canvas.nativeCanvas.drawText(plan.arrHub, p2.x, p2.y + 20.dp.toPx(), labelPaint)
                 canvas.nativeCanvas.drawText("专车 55m", p3.x - 10f, p3.y + 20.dp.toPx(), subPaint)
-                canvas.nativeCanvas.drawText("INTERMODAL · 空铁/专车无缝联运", 12.dp.toPx(), 18.dp.toPx(), subLeftPaint)
+                canvas.nativeCanvas.drawText("空铁与专车接驳路线", 12.dp.toPx(), 18.dp.toPx(), subLeftPaint)
             }
         } else {
             // Beijing -> Tianjin -> Jinan -> Nanjing -> Shanghai Mercator-normalized points
@@ -827,7 +827,7 @@ fun HoloArtifactCard(
                                 .border(1.dp, AuraColors.Travel.copy(alpha = 0.4f), CircleShape)
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
-                            Text("CONFIRMED", color = AuraColors.Travel, fontSize = 9.5.sp, fontFamily = FontFamily.SansSerif)
+                            Text("已出票", color = AuraColors.Travel, fontSize = 9.5.sp, fontFamily = FontFamily.SansSerif)
                         }
                     }
 
@@ -853,15 +853,15 @@ fun HoloArtifactCard(
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column {
-                            Text("SEAT", color = AuraColors.TextSecondary, fontSize = 9.5.sp, fontFamily = FontFamily.SansSerif)
+                            Text("座位", color = AuraColors.TextSecondary, fontSize = 9.5.sp, fontFamily = FontFamily.SansSerif)
                             Text(p.seat, color = AuraColors.Travel, fontSize = 13.sp, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold)
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(if (isRail) "CHECK-IN" else "GATE", color = AuraColors.TextSecondary, fontSize = 9.5.sp, fontFamily = FontFamily.SansSerif)
+                            Text(if (isRail) "检票口" else "登机口", color = AuraColors.TextSecondary, fontSize = 9.5.sp, fontFamily = FontFamily.SansSerif)
                             Text(p.gate, color = AuraColors.TextPrimary, fontSize = 13.sp, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold)
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("STATUS", color = AuraColors.TextSecondary, fontSize = 9.5.sp, fontFamily = FontFamily.SansSerif)
+                            Text("状态", color = AuraColors.TextSecondary, fontSize = 9.5.sp, fontFamily = FontFamily.SansSerif)
                             Text("准点计划中", color = AuraColors.Shopping, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -878,8 +878,8 @@ fun HoloArtifactCard(
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("ETKT 781-AURAFLOW-5102", color = AuraColors.TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.SansSerif)
-                        Text("AURAFLOW VERIFIED", color = AuraColors.TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.SansSerif)
+                        Text("电子客票 781-5102", color = AuraColors.TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.SansSerif)
+                        Text("微光电子凭证", color = AuraColors.TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.SansSerif)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(
@@ -920,7 +920,7 @@ fun HoloArtifactCard(
                                     .border(1.dp, AuraColors.Dining.copy(alpha = 0.45f), CircleShape)
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
-                                Text("RESERVED · 免排队", color = AuraColors.Dining, fontSize = 9.5.sp, fontFamily = FontFamily.SansSerif)
+                                Text("已订座 · 免排队", color = AuraColors.Dining, fontSize = 9.5.sp, fontFamily = FontFamily.SansSerif)
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(r.room, color = AuraColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -974,7 +974,7 @@ fun HoloArtifactCard(
                                     .border(1.dp, AuraColors.Shopping.copy(alpha = 0.45f), CircleShape)
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
-                                Text("2 VOUCHERS ACTIVE", color = AuraColors.Shopping, fontSize = 9.5.sp, fontFamily = FontFamily.SansSerif)
+                                Text("2 张礼券可用", color = AuraColors.Shopping, fontSize = 9.5.sp, fontFamily = FontFamily.SansSerif)
                             }
                             Spacer(Modifier.height(6.dp))
                             Text("恒隆广场 · 现货核销卡", color = AuraColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)

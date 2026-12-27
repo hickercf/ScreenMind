@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>ScreenMind · AuraFlow 樱花粉端云全链路答辩总控台</title>
+  <title>ScreenMind 微光 · 樱花行程小助手</title>
   <link rel="icon" type="image/png" href="/plan-assets/screenmind.png">
   <link rel="stylesheet" href="/plan-assets/studio.css">
   <script src="/plan-assets/studio.js" defer></script>
@@ -24,12 +24,12 @@
     <div class="modal-card glass-elevated">
       <div class="modal-head">
         <div>
-          <span class="kicker kicker-sakura">LIVE ACCOUNT · 端云实况连接</span>
-          <h2 id="auth-modal-title">🌸 连接微光实时账号</h2>
+          <span class="kicker kicker-sakura">MY ACCOUNT · 我的账号</span>
+          <h2 id="auth-modal-title">🌸 登录微光账号</h2>
         </div>
         <button id="auth-close" class="icon-btn" type="button" aria-label="关闭登录窗口">✕</button>
       </div>
-      <p class="modal-desc">登录后将通过 Bearer 令牌实时读取 <code>/api/v1/studio/overview</code> 并建立 SSE 推送流，凭据仅存内存，刷新即清空。</p>
+      <p class="modal-desc">登录手机里的微光账号，即可同步查看你的日程安排与实时更新。登录状态仅保存在当前页面，刷新后自动清空。</p>
       <form id="auth-form" class="auth-form">
         <label class="field-group">
           <span>账号</span>
@@ -41,24 +41,24 @@
         </label>
         <p id="auth-error" class="form-error" role="alert" hidden></p>
         <div class="modal-actions">
-          <button id="auth-cancel" class="btn btn-ghost" type="button">留在评委演示态</button>
-          <button id="auth-submit" class="btn btn-primary" type="submit">连接实时数据流 →</button>
+          <button id="auth-cancel" class="btn btn-ghost" type="button">先用体验模式</button>
+          <button id="auth-submit" class="btn btn-primary" type="submit">登录并同步 →</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Raw SDUI JSON Protocol Drawer -->
+  <!-- Structured Schedule Data Drawer -->
   <div id="json-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="json-modal-title">
     <div class="modal-card modal-wide glass-elevated">
       <div class="modal-head">
         <div>
-          <span class="kicker kicker-sakura">SDUI PROTOCOL INSPECTOR · 实时协议帧</span>
-          <h2 id="json-modal-title">✨ AuraFlow 1.2 / Studio 实时下发 JSON</h2>
+          <span class="kicker kicker-sakura">SCHEDULE DATA · 日程数据结构</span>
+          <h2 id="json-modal-title">✨ 当前日程数据结构</h2>
         </div>
         <div class="modal-head-actions">
-          <button id="json-copy" class="btn btn-subtle btn-sm" type="button">复制 JSON</button>
-          <button id="json-close" class="icon-btn" type="button" aria-label="关闭协议查看器">✕</button>
+          <button id="json-copy" class="btn btn-subtle btn-sm" type="button">复制数据</button>
+          <button id="json-close" class="icon-btn" type="button" aria-label="关闭数据查看器">✕</button>
         </div>
       </div>
       <div class="json-viewer-wrap">
@@ -69,18 +69,18 @@
 
   <div class="studio-shell">
     <!-- ======================================================================
-         TOP COMMAND BAR (EXACT LAYOUT PRESERVED)
+         TOP NAVIGATION BAR (EXACT LAYOUT PRESERVED)
          ====================================================================== -->
     <header class="topbar glass-bar">
       <div class="topbar-left">
-        <a href="/studio" class="brand-link" aria-label="ScreenMind AuraFlow 总控台">
+        <a href="/studio" class="brand-link" aria-label="ScreenMind 微光行程全景">
           <span class="brand-avatar">
             <img src="/plan-assets/screenmind.png" alt="ScreenMind">
             <span class="brand-blossom" aria-hidden="true">🌸</span>
           </span>
           <span class="brand-copy">
-            <span class="brand-name">ScreenMind <span class="brand-sep">·</span> <em>AuraFlow</em></span>
-            <span id="scenario-subtitle" class="brand-sub">樱花粉端云全链路答辩总控台 · 沪杭苏三日差旅</span>
+            <span class="brand-name">ScreenMind <span class="brand-sep">·</span> <em>微光</em></span>
+            <span id="scenario-subtitle" class="brand-sub">沪杭苏三日差旅 · 雨天备选与聚会平摊</span>
           </span>
         </a>
       </div>
@@ -88,25 +88,25 @@
       <div class="topbar-center">
         <nav class="segmented" aria-label="视图切换">
           <button id="nav-command" class="seg-btn is-active" type="button" data-view="command" aria-pressed="true">
-            <span class="seg-dot"></span>端云透视大屏
+            <span class="seg-dot"></span>行程全景
           </button>
           <button id="nav-bench" class="seg-btn" type="button" data-view="bench" aria-pressed="false">
-            <span class="seg-dot seg-dot-emerald"></span>国奖评测中心
+            <span class="seg-dot seg-dot-emerald"></span>效果对比
           </button>
         </nav>
 
-        <div class="mode-switch" role="group" aria-label="数据源模式">
-          <button id="mode-replay" class="mode-pill is-active" type="button" aria-pressed="true">评委演示态</button>
-          <button id="mode-live" class="mode-pill" type="button" aria-pressed="false">实时账号</button>
-          <button id="mode-logout" class="mode-pill mode-pill-danger" type="button" hidden>断开账号</button>
+        <div class="mode-switch" role="group" aria-label="使用模式">
+          <button id="mode-replay" class="mode-pill is-active" type="button" aria-pressed="true">体验模式</button>
+          <button id="mode-live" class="mode-pill" type="button" aria-pressed="false">我的账号</button>
+          <button id="mode-logout" class="mode-pill mode-pill-danger" type="button" hidden>退出账号</button>
         </div>
       </div>
 
       <div class="topbar-right">
-        <div id="health-pill" class="health-pill" title="后端服务与模型遥测">
+        <div id="health-pill" class="health-pill" title="服务运行状态">
           <span id="health-dot" class="pulse-dot dot-ok"></span>
-          <span id="health-model" class="health-model">GLM-5.3-Flash + AMap MCP</span>
-          <span id="health-rss" class="health-rss">68 MB</span>
+          <span id="health-model" class="health-model">🌸 服务在线 · 实时天气与地图已就绪</span>
+          <span id="health-rss" class="health-rss">运行流畅</span>
         </div>
 
         <button id="theme-toggle" class="icon-pill" type="button" aria-label="切换樱花粉与夜樱主题" title="切换 樱花粉 / 夜樱微光 主题">
@@ -114,169 +114,169 @@
           <span id="theme-label">夜樱</span>
         </button>
 
-        <nav class="quick-links" aria-label="系统入口">
+        <nav class="quick-links" aria-label="快捷入口">
           <a href="/plans" class="nav-chip">方案看板</a>
           <a href="/workbench/" class="nav-chip">工作台</a>
-          <a href="/download" class="nav-chip nav-chip-accent">下载 APK</a>
+          <a href="/download" class="nav-chip nav-chip-accent">下载 App</a>
         </nav>
       </div>
     </header>
 
     <!-- Mobile Quick-Jump Bar (visible < 860px) -->
-    <nav class="mobile-jump" aria-label="移动端分屏跳转">
-      <button class="jump-chip is-active" type="button" data-jump="pane-privacy">🌸 隐私护盾</button>
-      <button class="jump-chip" type="button" data-jump="pane-topology">✨ 推理拓扑</button>
-      <button class="jump-chip" type="button" data-jump="pane-phone">🎀 手机镜像</button>
-      <button class="jump-chip" type="button" data-jump="view-bench">🏆 评测中心</button>
+    <nav class="mobile-jump" aria-label="移动端视图切换">
+      <button class="jump-chip is-active" type="button" data-jump="pane-privacy">🌸 隐私守护</button>
+      <button class="jump-chip" type="button" data-jump="pane-topology">✨ 整理过程</button>
+      <button class="jump-chip" type="button" data-jump="pane-phone">🎀 手机预览</button>
+      <button class="jump-chip" type="button" data-jump="view-bench">📊 效果对比</button>
     </nav>
 
     <!-- ======================================================================
-         VIEW 1: LIVE COMMAND CENTER (EXACT 3-PANE BENTO PRESERVED)
+         VIEW 1: 行程全景 (EXACT 3-PANE BENTO PRESERVED)
          ====================================================================== -->
     <main id="view-command" class="command-grid">
 
       <!-- ====================================================================
-           LEFT PANE: 端侧感知与隐私护盾
+           LEFT PANE: 隐私守护
            ==================================================================== -->
       <section id="pane-privacy" class="pane glass-pane" aria-labelledby="heading-privacy">
         <header class="pane-head">
           <div>
-            <span class="kicker kicker-emerald">01 · ON-DEVICE PRIVACY SHIELD</span>
-            <h1 id="heading-privacy" class="pane-title"><span class="cute-sticker" aria-hidden="true">🛡️</span> 端侧感知与隐私护盾</h1>
+            <span class="kicker kicker-emerald">01 · PRIVACY GUARD</span>
+            <h1 id="heading-privacy" class="pane-title"><span class="cute-sticker" aria-hidden="true">🛡️</span> 隐私守护</h1>
           </div>
-          <span id="privacy-zero-badge" class="pill pill-emerald">0 原始截图上传</span>
+          <span id="privacy-zero-badge" class="pill pill-emerald">0 原图上传</span>
         </header>
 
-        <!-- Compression & Redaction Telemetry Hero -->
+        <!-- Privacy Protection Summary Hero -->
         <div class="privacy-hero">
-          <div class="ring-gauge" aria-label="跨屏去重压缩率">
+          <div class="ring-gauge" aria-label="智能去重比例">
             <svg viewBox="0 0 84 84" class="ring-svg" aria-hidden="true">
               <circle class="ring-track" cx="42" cy="42" r="34"></circle>
               <circle id="dedup-ring-fill" class="ring-fill" cx="42" cy="42" r="34"></circle>
             </svg>
             <div class="ring-center">
               <strong id="dedup-pct" class="mono-num">68%</strong>
-              <span>去重省流</span>
+              <span>智能去重</span>
             </div>
           </div>
 
           <div class="privacy-stats">
             <div class="stat-headline">
-              <span>端侧已本地拦截脱敏</span>
+              <span>已在本机自动隐藏</span>
               <strong id="pii-total" class="mono-num accent-sakura">0</strong>
-              <span>条敏感信息</span>
+              <span>处隐私信息</span>
             </div>
-            <p id="dedup-caption" class="stat-sub">ChronoCapsule 跨屏去重省流 68% · 仅结构化脱敏文本出端</p>
+            <p id="dedup-caption" class="stat-sub">智能过滤重复内容 · 原始截图永不上传</p>
             <div id="pii-breakdown" class="chip-row"></div>
           </div>
         </div>
 
-        <!-- Interactive Defense Triggers -->
-        <div class="trigger-dock" aria-label="答辩实况触发器">
+        <!-- Interactive Experience Scenarios -->
+        <div class="trigger-dock" aria-label="互动体验场景">
           <div class="subhead-row">
-            <span class="subhead">✨ 端云因果触发器</span>
-            <span id="stream-badge" class="mini-status">REPLAY READY</span>
+            <span class="subhead">✨ 体验场景</span>
+            <span id="stream-badge" class="mini-status">点击体验</span>
           </div>
           <div class="trigger-grid">
             <button id="trig-sms" class="trig-btn trig-cyan" type="button">
-              <span class="trig-ic">💌</span><span>注入出票短信</span>
+              <span class="trig-ic">💌</span><span>收到出票短信</span>
             </button>
             <button id="trig-alert" class="trig-btn trig-crimson" type="button">
-              <span class="trig-ic">🌧️</span><span>暴雨延误熔断</span>
+              <span class="trig-ic">🌧️</span><span>突发雨天预警</span>
             </button>
             <button id="trig-joke" class="trig-btn trig-violet" type="button">
-              <span class="trig-ic">🫧</span><span>群聊玩笑误判</span>
+              <span class="trig-ic">🫧</span><span>群聊玩笑识别</span>
             </button>
             <button id="trig-reset" class="trig-btn trig-neutral" type="button">
-              <span class="trig-ic">🌸</span><span>重置演练态</span>
+              <span class="trig-ic">🌸</span><span>恢复初始体验</span>
             </button>
           </div>
         </div>
 
-        <!-- Live / Replayed OCR Chat Stream -->
+        <!-- Chat Recognition Stream -->
         <div class="pane-section pane-scroll-flex">
           <div class="subhead-row">
-            <span class="subhead">💬 脱敏 OCR 上下文流（点击气泡定位证据）</span>
-            <span id="ocr-count" class="mono-tag">0 条线索</span>
+            <span class="subhead">💬 聊天内容识别（点击气泡定位原消息）</span>
+            <span id="ocr-count" class="mono-tag">0 条记录</span>
           </div>
-          <div id="ocr-stream" class="ocr-stream" aria-label="端侧脱敏消息流"></div>
+          <div id="ocr-stream" class="ocr-stream" aria-label="聊天内容识别记录"></div>
         </div>
 
-        <!-- Adaptive Negative-Feedback Learning Bar -->
+        <!-- Preference Memory Card -->
         <div id="learning-panel" class="learning-card">
           <div class="learning-top">
             <div>
-              <span class="kicker kicker-violet">ADAPTIVE NEGATIVE FEEDBACK</span>
-              <div class="learning-title">🫧 左滑雾化 · 自适应闲聊降噪学习</div>
+              <span class="kicker kicker-violet">PREFERENCE MEMORY</span>
+              <div class="learning-title">🫧 偏好记忆 · 左滑忽略，越用越懂你</div>
             </div>
             <div class="learning-kpi">
               <strong id="learning-dismissed" class="mono-num">0</strong>
-              <span>已纠偏</span>
+              <span>次偏好</span>
             </div>
           </div>
           <div class="progress-meter">
             <div id="learning-bar-fill" class="progress-meter-fill"></div>
           </div>
           <div class="learning-meta">
-            <span id="learning-gain">信噪比提升 +18.4% · 活跃规则 3 条</span>
-            <button id="learning-reset" class="link-btn" type="button">重置权重</button>
+            <span id="learning-gain">推荐更贴心 · 已记住 3 条偏好</span>
+            <button id="learning-reset" class="link-btn" type="button">重置偏好</button>
           </div>
           <div id="learning-rules" class="chip-row"></div>
         </div>
       </section>
 
       <!-- ====================================================================
-           CENTER PANE: SuperAgent 推理拓扑 & 证据溯源图谱
+           CENTER PANE: 小助手整理过程
            ==================================================================== -->
       <section id="pane-topology" class="pane glass-pane" aria-labelledby="heading-topology">
         <header class="pane-head">
           <div>
-            <span class="kicker kicker-sakura">02 · SUPERAGENT TOPOLOGY &amp; PROVENANCE</span>
-            <h2 id="heading-topology" class="pane-title"><span class="cute-sticker" aria-hidden="true">✨</span> SuperAgent 推理拓扑与证据溯源</h2>
+            <span class="kicker kicker-sakura">02 · SMART ASSISTANT</span>
+            <h2 id="heading-topology" class="pane-title"><span class="cute-sticker" aria-hidden="true">✨</span> 小助手整理过程</h2>
           </div>
           <div class="pane-head-actions">
-            <button id="open-json-btn" class="btn btn-subtle btn-sm" type="button">{ } SDUI 协议</button>
+            <button id="open-json-btn" class="btn btn-subtle btn-sm" type="button">数据结构</button>
           </div>
         </header>
 
-        <!-- Active Works / SubAgent Switcher -->
-        <div id="works-strip" class="works-strip" role="tablist" aria-label="事项工作区"></div>
+        <!-- Active Plans Switcher -->
+        <div id="works-strip" class="works-strip" role="tablist" aria-label="事项列表"></div>
 
-        <!-- Interactive Animated SVG Pipeline -->
+        <!-- Interactive 5-Step Progress Flow -->
         <div class="topology-stage">
           <div class="subhead-row">
-            <span class="subhead">🌸 端云协同实时推理流水线</span>
-            <span id="pipeline-total-ms" class="mono-tag accent-sakura">E2E · 1.1s</span>
+            <span class="subhead">🌸 整理进度</span>
+            <span id="pipeline-total-ms" class="mono-tag accent-sakura">耗时 · 1.1s</span>
           </div>
           <div id="topology-svg-wrap" class="topology-svg-wrap"></div>
           <div id="stage-detail-bar" class="stage-detail-bar">
             <span class="stage-dot"></span>
-            <span id="stage-detail-text">点击任意流水线节点查看延迟、工具路由与验证状态</span>
+            <span id="stage-detail-text">点击任意步骤，查看小助手每一步的整理说明</span>
           </div>
         </div>
 
-        <!-- Parallel MCP Tool Gateway Audit -->
+        <!-- Live Services Lookup -->
         <div class="pane-section">
           <div class="subhead-row">
-            <span class="subhead">🧭 MCP 并行工具网关调用审计</span>
-            <span id="mcp-summary-tag" class="mono-tag">AMap · 并行执行</span>
+            <span class="subhead">🧭 实时信息查询</span>
+            <span id="mcp-summary-tag" class="mono-tag">天气 · 地图 · 导航</span>
           </div>
           <div id="mcp-traces" class="mcp-grid"></div>
         </div>
 
-        <!-- Clickable Source Provenance Cross-Highlighting -->
+        <!-- Message Sources Cross-Highlighting -->
         <div class="pane-section">
           <div class="subhead-row">
-            <span class="subhead">🔍 证据溯源图谱（悬停 / 点击联动高亮左右屏）</span>
+            <span class="subhead">🔍 消息依据（点击可定位原聊天）</span>
             <button id="clear-highlight" class="link-btn" type="button" hidden>清除高亮</button>
           </div>
           <div id="provenance-list" class="provenance-list"></div>
         </div>
 
-        <!-- Verifiable State Machine Version Diff -->
+        <!-- Plan Changes Comparison -->
         <div class="pane-section">
           <div class="subhead-row">
-            <span class="subhead">📝 可验证人机状态机版本演进（v0 → v1 → v2）</span>
+            <span class="subhead">📝 方案变动对比</span>
             <div id="diff-tabs" class="mini-tabs"></div>
           </div>
           <div id="version-diff" class="diff-card"></div>
@@ -284,13 +284,13 @@
       </section>
 
       <!-- ====================================================================
-           RIGHT PANE: 交互式 AuraFlow 手机实时镜像
+           RIGHT PANE: 手机日程预览
            ==================================================================== -->
       <section id="pane-phone" class="pane glass-pane pane-phone-col" aria-labelledby="heading-phone">
         <header class="pane-head pane-head-compact">
           <div>
-            <span class="kicker kicker-amber">03 · LIVE AURAFLOW MIRROR</span>
-            <h2 id="heading-phone" class="pane-title"><span class="cute-sticker" aria-hidden="true">🎀</span> AuraFlow 交互式实时镜像</h2>
+            <span class="kicker kicker-amber">03 · MOBILE PREVIEW</span>
+            <h2 id="heading-phone" class="pane-title"><span class="cute-sticker" aria-hidden="true">🎀</span> 手机日程预览</h2>
           </div>
           <div class="phone-mode-pills" role="group" aria-label="日程模式">
             <button class="tiny-pill is-active" type="button" data-daymode="ACTIVE_TIMELINE">日程轴</button>
@@ -302,7 +302,7 @@
         <!-- Multi-Day Selector & Weather Context -->
         <div class="phone-controls-bar">
           <div id="day-switcher" class="day-switcher" role="tablist" aria-label="多日行程切换"></div>
-          <button id="weather-toggle" class="weather-chip" type="button" title="切换天气模拟晴雨方案">
+          <button id="weather-toggle" class="weather-chip" type="button" title="切换晴雨天气查看对应方案">
             <span id="weather-icon">🌧️</span>
             <span id="weather-text">中雨 11°C</span>
           </button>
@@ -316,7 +316,7 @@
               <div class="phone-glare" aria-hidden="true"></div>
               <canvas id="phone-fx-canvas" class="phone-fx-canvas" aria-hidden="true"></canvas>
 
-              <!-- Android Status Bar -->
+              <!-- Phone Status Bar -->
               <div class="android-status" aria-hidden="true">
                 <span id="phone-clock" class="mono-num">12:16</span>
                 <span class="camera-punch"></span>
@@ -326,30 +326,30 @@
                 </span>
               </div>
 
-              <!-- Kawaii Chibi Sakura Aura Mascot + Dynamic Perception Header -->
+              <!-- Kawaii Chibi Sakura Aura Mascot Header -->
               <div class="mascot-bar">
-                <button id="mascot-trigger" class="mascot-pill" type="button" title="点击切换可爱樱花 Aura 助手形态">
+                <button id="mascot-trigger" class="mascot-pill" type="button" title="点击切换樱灵小助手状态">
                   <span id="aura-mascot" class="aura-mascot" data-state="LISTENING" aria-hidden="true"></span>
                   <span class="mascot-copy">
-                    <strong id="mascot-state-label">Aura · 静默感知中</strong>
-                    <small id="mascot-sub-label">端侧脱敏运行 · 0 原图上传</small>
+                    <strong id="mascot-state-label">🌸 樱灵 Aura · 安静守护中</strong>
+                    <small id="mascot-sub-label">隐私仅留本机 · 0 原图上传</small>
                   </span>
                 </button>
-                <span id="phone-date-pill" class="phone-date-pill">12月2日</span>
+                <span id="phone-date-pill" class="phone-date-pill">12月28日</span>
               </div>
 
               <!-- L0 Home Viewport -->
               <div id="phone-l0" class="phone-l0 no-scrollbar"></div>
 
-              <!-- L1 Slide-Over 3D Holographic Detail Sheet -->
+              <!-- L1 Slide-Over Detail Sheet -->
               <div id="phone-l1" class="phone-l1" aria-hidden="true">
                 <div class="l1-header">
-                  <button id="l1-back" class="l1-back-btn" type="button" aria-label="返回首屏">←</button>
+                  <button id="l1-back" class="l1-back-btn" type="button" aria-label="返回日程">←</button>
                   <div class="l1-title-wrap">
                     <span class="l1-grabber"></span>
-                    <span id="l1-kicker" class="l1-kicker">L1 · SAKURA HOLO DETAIL</span>
+                    <span id="l1-kicker" class="l1-kicker">日程详情</span>
                   </div>
-                  <button id="l1-toggle-view" class="l1-switch-btn" type="button" hidden>交互沙盘</button>
+                  <button id="l1-toggle-view" class="l1-switch-btn" type="button" hidden>方案对比</button>
                 </div>
                 <div id="l1-body" class="l1-body no-scrollbar"></div>
               </div>
@@ -370,18 +370,18 @@
     </main>
 
     <!-- ======================================================================
-         VIEW 2: 国奖评测中心 (EXACT LAYOUT PRESERVED)
+         VIEW 2: 效果对比 (EXACT LAYOUT PRESERVED)
          ====================================================================== -->
     <section id="view-bench" class="bench-view" hidden aria-labelledby="heading-bench">
       <div class="bench-hero glass-pane">
         <div class="bench-hero-copy">
-          <span class="kicker kicker-sakura">NATIONAL AWARD EVALUATION · SCREENMIND-BENCH 50</span>
-          <h2 id="heading-bench" class="bench-title">🏆 ScreenMind-Bench 定量评测与 2C2G 生产遥测</h2>
-          <p id="bench-desc" class="bench-sub">覆盖多轮噪声群聊、改期撤回、多日跨城差旅、聚会退出平摊、间接提示注入攻击与历史证据溯源 6 大真实维度，对比 Raw LLM、无状态 Agent 与 ScreenMind 端云协同架构。</p>
+          <span class="kicker kicker-sakura">PERFORMANCE OVERVIEW · 多场景实测表现</span>
+          <h2 id="heading-bench" class="bench-title">📊 智能整理效果对比</h2>
+          <p id="bench-desc" class="bench-sub">围绕热闹群聊提炼、改期撤回同步、多日跨城差旅、聚会动态平摊、防误操作安全保护与原聊天记录追溯 6 大日常场景，对比基础对话助手、无记忆助手与 ScreenMind 樱灵助手的实际表现。</p>
         </div>
         <div class="bench-hero-badges">
-          <span id="bench-source-pill" class="pill pill-cyan">SUITE · 50 CASES</span>
-          <span id="bench-engine-pill" class="pill pill-emerald">2C2G LEAN RUNTIME</span>
+          <span id="bench-source-pill" class="pill pill-cyan">6 大真实场景实测</span>
+          <span id="bench-engine-pill" class="pill pill-emerald">轻量化稳定运行</span>
         </div>
       </div>
 
@@ -393,13 +393,13 @@
         <article class="chart-card glass-pane">
           <header class="chart-head">
             <div>
-              <span class="kicker kicker-sakura">CORE METRICS COMPARISON</span>
-              <h3>🌸 核心能力三架构对比（准确率 / 遗漏率 / 注入防御）</h3>
+              <span class="kicker kicker-sakura">CORE EXPERIENCE</span>
+              <h3>🌸 核心体验对比（完整率 / 遗漏率 / 安全拦截）</h3>
             </div>
             <div class="chart-legend">
-              <span class="leg"><i class="leg-dot leg-raw"></i>Raw LLM</span>
-              <span class="leg"><i class="leg-dot leg-stateless"></i>Stateless Agent</span>
-              <span class="leg"><i class="leg-dot leg-sm"></i>ScreenMind</span>
+              <span class="leg"><i class="leg-dot leg-raw"></i>基础对话助手</span>
+              <span class="leg"><i class="leg-dot leg-stateless"></i>无记忆助手</span>
+              <span class="leg"><i class="leg-dot leg-sm"></i>ScreenMind 樱灵助手</span>
             </div>
           </header>
           <div id="chart-core-bars" class="chart-canvas"></div>
@@ -408,10 +408,10 @@
         <article class="chart-card glass-pane">
           <header class="chart-head">
             <div>
-              <span class="kicker kicker-violet">6-SCENARIO BREAKDOWN</span>
-              <h3>✨ 六大复杂场景分项得分（ScreenMind-Bench）</h3>
+              <span class="kicker kicker-violet">SCENARIO HIGHLIGHTS</span>
+              <h3>✨ 六大日常场景表现</h3>
             </div>
-            <span class="mono-tag">Higher is Better</span>
+            <span class="mono-tag">越高越好</span>
           </header>
           <div id="chart-categories" class="chart-canvas"></div>
         </article>
@@ -419,10 +419,10 @@
         <article class="chart-card glass-pane">
           <header class="chart-head">
             <div>
-              <span class="kicker kicker-amber">END-TO-END LATENCY &amp; SPEEDUP</span>
-              <h3>⚡ 多屏端到端响应延迟对比（并行 MCP + 精简协议）</h3>
+              <span class="kicker kicker-amber">RESPONSE SPEED</span>
+              <h3>⚡ 多屏整理响应速度对比</h3>
             </div>
-            <span class="mono-tag accent-emerald">16× Speedup</span>
+            <span class="mono-tag accent-emerald">提速 16 倍</span>
           </header>
           <div id="chart-latency" class="chart-canvas"></div>
         </article>
@@ -430,20 +430,20 @@
         <article class="chart-card glass-pane">
           <header class="chart-head">
             <div>
-              <span class="kicker kicker-emerald">2C2G PRODUCTION TELEMETRY</span>
-              <h3>🎀 2C2G 低内存运行态势 · SQLite FTS5 + LRU 隔离</h3>
+              <span class="kicker kicker-emerald">LIGHTWEIGHT RUNTIME</span>
+              <h3>🎀 服务轻量化运行状态</h3>
             </div>
-            <span id="telemetry-status-pill" class="pill pill-emerald">ONLINE</span>
+            <span id="telemetry-status-pill" class="pill pill-emerald">运行流畅</span>
           </header>
           <div id="chart-telemetry" class="chart-canvas"></div>
         </article>
       </div>
     </section>
 
-    <!-- Bottom Compact Evaluation Strip (visible in Command View for 1-click jump) -->
+    <!-- Bottom Compact Summary Strip (visible in Command View for 1-click jump) -->
     <footer id="command-bench-strip" class="bench-strip glass-bar">
       <div class="strip-metrics" id="strip-metrics"></div>
-      <button id="jump-to-bench" class="btn btn-subtle btn-sm" type="button">🌸 展开国奖评测中心完整图表 →</button>
+      <button id="jump-to-bench" class="btn btn-subtle btn-sm" type="button">🌸 查看效果对比 →</button>
     </footer>
   </div>
 </body>

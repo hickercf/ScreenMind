@@ -769,6 +769,10 @@ class HomeSduiTests(unittest.TestCase):
         self.assertIn("categories", payload["benchmark"]["metrics"])
         self.assertIn("hubMetrics", payload["serverTelemetry"])
         self.assertEqual(payload["privacyShield"]["rawImagesUploaded"], 0)
+        # Ensure zero competition / internal dev jargon leaks into visible Studio copy
+        demo_blob = str(payload["scenarioTitle"]) + str(payload["agentTopology"]) + str(payload["benchmark"]["suite"]) + str(payload["benchmark"]["metrics"])
+        for banned in ("国奖", "评委", "答辩", "脱敏线索", "端侧脱敏", "ScreenMind-Bench", "2C2G", "SDUI", "SuperAgent", "SubAgent", "可验证人机状态机", "去重省流", "负反馈", "MCP 工具网关"):
+            self.assertNotIn(banned, demo_blob, f"Unexpected internal jargon in studio demo-snapshot: {banned}")
 
         # 2. Live overview & stream require auth
         self.assertEqual(self.client.get("/api/v1/studio/overview").status_code, 401)

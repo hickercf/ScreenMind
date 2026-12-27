@@ -83,8 +83,8 @@ fun AuraMascotHeader(
 
     val statusBadge = when (state) {
         MascotState.SLEEPING -> "🌸 静默守候"
-        MascotState.LISTENING -> "✨ 端侧感知"
-        MascotState.THINKING -> "🌸 推理中"
+        MascotState.LISTENING -> "✨ 识屏记录中"
+        MascotState.THINKING -> "🌸 整理中"
         MascotState.ALERTING -> "🎀 行程预警"
     }
 
@@ -203,12 +203,12 @@ fun AuraMascotHeader(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.VerifiedUser,
-                    contentDescription = "端侧隐私护盾",
+                    contentDescription = "隐私保护",
                     tint = AuraColors.Shopping,
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
-                    text = "端侧护盾 · 已本地拦截脱敏 ${privacyStats.totalMasked} 条敏感信息 · 0 张原图上传",
+                    text = "隐私保护中 · 已隐藏 ${privacyStats.totalMasked} 处敏感信息 · 原图不上传",
                     color = AuraColors.Shopping,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
