@@ -78,9 +78,13 @@ else:
 PYEOF
 
 # Phase 2: Connected instrumented UI tests against local mock backend
+# Uninstall the Job-1 APK first because Job 2 uses a fresh runner debug.keystore;
+# otherwise connectedDebugAndroidTest fails with INSTALL_FAILED_UPDATE_INCOMPATIBLE.
 echo "=== Phase 2: Connected Instrumented UI Tests ==="
-adb shell pm clear cn.weiguang.app || true
+adb uninstall cn.weiguang.app || true
+adb uninstall cn.weiguang.app.test || true
 adb reverse tcp:8765 tcp:8765
+adb logcat -c
 chmod +x "$ROOT_DIR/Mobile Client/gradlew"
 
 set +e
